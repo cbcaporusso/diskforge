@@ -9,8 +9,8 @@ ASAN_FLAGS := -O1 -g3 -fsanitize=address,undefined -fno-omit-frame-pointer \
 INCLUDE_FLAGS := -Isrc
 # Release LTO code layout is sensitive to object order. This order is
 # intentional and is benchmarked after each numerical extraction.
-SOURCES := src/dense_random/validation.cpp src/dense_random/cell_list.cpp \
-	src/dense_random/cli.cpp src/dense_random/initialization.cpp \
+SOURCES := src/dense_random/validation.cpp src/dense_random/cli.cpp \
+	src/dense_random/cell_list.cpp src/dense_random/initialization.cpp \
 	src/dense_random/reference_overlap.cpp src/main.cpp dense_random.cpp \
 	src/dense_random/foundation.cpp
 RELEASE_DIR := build/release
