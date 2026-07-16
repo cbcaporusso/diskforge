@@ -1,0 +1,395 @@
+#!/usr/bin/env python3
+"""Public CLI and output-contract regression tests."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PROGRAM = Path(os.environ.get("DENSE_RANDOM_BIN", ROOT / "dense_random"))
+
+MICRO_OPTIONS = [
+    "--n",
+    "16",
+    "--seed",
+    "42",
+    "--pf-in",
+    "0.35",
+    "--pf-end",
+    "0.45",
+    "--compression-a",
+    "250",
+    "--epsilon-floor",
+    "0.001",
+    "--mc-sweeps",
+    "2",
+    "--threads",
+    "2",
+]
+
+TOP_LEVEL_KEYS = {
+    "engine",
+    "initializer",
+    "n",
+    "seed",
+    "threads",
+    "timing_seconds",
+    "state",
+    "valid",
+    "oracle",
+    "counters",
+}
+TIMING_KEYS = {
+    "initialization",
+    "compression",
+    "engine_setup",
+    "discovery",
+    "relaxation",
+    "scheduler",
+    "production",
+    "validation",
+    "total",
+}
+STATE_KEYS = {"box", "radius", "packing_fraction", "checksum"}
+ORACLE_KEYS = {"pairs", "overlaps", "minimum_distance"}
+COUNTER_KEYS = {
+    "steps",
+    "overlap_particle_scans",
+    "representatives",
+    "neighbor_lists",
+    "neighbor_visits",
+    "move_trials",
+    "accepted_moves",
+    "distance_checks",
+    "discovery_distance_checks",
+    "relaxation_distance_checks",
+    "scheduler_distance_checks",
+    "candidate_point_queries",
+    "event_candidate_pairs",
+    "event_events_scheduled",
+    "event_initial_events",
+    "event_local_events",
+    "event_rebuild_events",
+    "event_valid_events",
+    "event_stale_events",
+    "event_generation_bumps",
+    "event_dirty_particles",
+    "event_local_refreshes",
+    "event_rebuilds",
+    "event_rebuild_dropped_events",
+    "event_peak_queued",
+    "event_queued_end",
+    "sqrt_calls",
+    "temporary_vectors",
+    "cell_removals",
+    "cell_additions",
+    "radius_writes",
+    "anchor_writes",
+    "rng_draws",
+}
+
+
+def invoke(*arguments: str, timeout: float = 10.0) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(PROGRAM), *arguments],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def parse_json_lines(stdout: str) -> list[dict[str, object]]:
+    lines = [line for line in stdout.splitlines() if line]
+    return [json.loads(line) for line in lines]
+
+
+def assert_timing_invariants(
+    testcase: unittest.TestCase, result: dict[str, object]
+) -> None:
+    timing = result["timing_seconds"]
+    testcase.assertIsInstance(timing, dict)
+    assert isinstance(timing, dict)
+    testcase.assertEqual(set(timing), TIMING_KEYS)
+    for value in timing.values():
+        testcase.assertIsInstance(value, (int, float))
+        testcase.assertTrue(math.isfinite(value))
+        testcase.assertGreaterEqual(value, 0.0)
+    testcase.assertAlmostEqual(
+        timing["production"],
+        timing["initialization"] + timing["compression"],
+        places=14,
+    )
+    testcase.assertAlmostEqual(
+        timing["total"], timing["production"] + timing["validation"], places=14
+    )
+
+
+class CliContractTests(unittest.TestCase):
+    maxDiff = None
+
+    def test_micro_event_json_contract(self) -> None:
+        completed = invoke("run", "--engine", "event", *MICRO_OPTIONS, "--json")
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(completed.stderr, "")
+        results = parse_json_lines(completed.stdout)
+        self.assertEqual(len(results), 1)
+        result = results[0]
+
+        self.assertEqual(set(result), TOP_LEVEL_KEYS)
+        self.assertEqual(result["engine"], "event")
+        self.assertEqual(result["initializer"], "lattice-mc")
+        self.assertEqual(result["n"], 16)
+        self.assertEqual(result["seed"], 42)
+        self.assertEqual(result["threads"], 1)
+        assert_timing_invariants(self, result)
+
+        state = result["state"]
+        self.assertIsInstance(state, dict)
+        assert isinstance(state, dict)
+        self.assertEqual(set(state), STATE_KEYS)
+        self.assertEqual(state["box"], 5.2844363968080144)
+        self.assertEqual(state["radius"], 0.5)
+        self.assertAlmostEqual(state["packing_fraction"], 0.45, places=15)
+        self.assertEqual(state["checksum"], "0xa4c35ffcf0461dd5")
+
+        self.assertTrue(result["valid"])
+        oracle = result["oracle"]
+        self.assertIsInstance(oracle, dict)
+        assert isinstance(oracle, dict)
+        self.assertEqual(set(oracle), ORACLE_KEYS)
+        self.assertEqual(oracle["pairs"], 120)
+        self.assertEqual(oracle["overlaps"], 0)
+        self.assertEqual(oracle["minimum_distance"], 1.000891571003649)
+
+        counters = result["counters"]
+        self.assertIsInstance(counters, dict)
+        assert isinstance(counters, dict)
+        self.assertEqual(set(counters), COUNTER_KEYS)
+        expected = {
+            "steps": 41,
+            "representatives": 14,
+            "neighbor_visits": 82,
+            "move_trials": 1007,
+            "accepted_moves": 82,
+            "distance_checks": 3187,
+            "relaxation_distance_checks": 2977,
+            "scheduler_distance_checks": 210,
+            "rng_draws": 2014,
+        }
+        for key, value in expected.items():
+            self.assertEqual(counters[key], value, key)
+        self.assertEqual(
+            counters["distance_checks"],
+            counters["discovery_distance_checks"]
+            + counters["relaxation_distance_checks"]
+            + counters["scheduler_distance_checks"],
+        )
+
+    def test_skip_oracle_preserves_state_and_counters(self) -> None:
+        normal = invoke("run", "--engine", "event", *MICRO_OPTIONS, "--json")
+        skipped = invoke(
+            "run",
+            "--engine",
+            "event",
+            *MICRO_OPTIONS,
+            "--json",
+            "--skip-oracle",
+        )
+        self.assertEqual(normal.returncode, 0, normal.stderr)
+        self.assertEqual(skipped.returncode, 0, skipped.stderr)
+        normal_result = parse_json_lines(normal.stdout)[0]
+        skipped_result = parse_json_lines(skipped.stdout)[0]
+
+        self.assertEqual(skipped_result["valid"], None)
+        self.assertEqual(skipped_result["oracle"], None)
+        self.assertEqual(skipped_result["state"], normal_result["state"])
+        self.assertEqual(skipped_result["counters"], normal_result["counters"])
+        timing = skipped_result["timing_seconds"]
+        assert isinstance(timing, dict)
+        self.assertEqual(timing["validation"], 0)
+        self.assertEqual(timing["total"], timing["production"])
+
+    def test_all_engines_json_order_and_equivalence(self) -> None:
+        completed = invoke("run", "--engine", "all", *MICRO_OPTIONS, "--json")
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        results = parse_json_lines(completed.stdout)
+        self.assertEqual(
+            [result["engine"] for result in results],
+            ["scan-legacy", "scan-fast", "scan-omp", "event"],
+        )
+        self.assertNotIn("comparison", results[0])
+        checksum = results[0]["state"]["checksum"]  # type: ignore[index]
+        for result in results:
+            self.assertEqual(result["state"]["checksum"], checksum)  # type: ignore[index]
+            self.assertTrue(result["valid"])
+            self.assertEqual(result["oracle"]["overlaps"], 0)  # type: ignore[index]
+        for result in results[1:]:
+            comparison = result["comparison"]
+            self.assertEqual(comparison["baseline"], "scan-legacy")  # type: ignore[index]
+            self.assertTrue(comparison["bitwise_equal"])  # type: ignore[index]
+            self.assertEqual(comparison["max_coordinate_difference"], 0)  # type: ignore[index]
+
+        common_counter_keys = {
+            "representatives",
+            "neighbor_lists",
+            "neighbor_visits",
+            "move_trials",
+            "accepted_moves",
+            "relaxation_distance_checks",
+            "rng_draws",
+        }
+        baseline_counters = results[0]["counters"]
+        for result in results[1:]:
+            for key in common_counter_keys:
+                self.assertEqual(result["counters"][key], baseline_counters[key])  # type: ignore[index]
+
+    def test_text_record_order(self) -> None:
+        completed = invoke("run", "--engine", "all", *MICRO_OPTIONS)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        lines = completed.stdout.splitlines()
+        prefixes = [line.split(maxsplit=1)[0] for line in lines]
+        self.assertEqual(
+            prefixes,
+            [
+                "INIT",
+                "RESULT",
+                "COUNTERS",
+                "RESULT",
+                "COUNTERS",
+                "RESULT",
+                "COUNTERS",
+                "RESULT",
+                "COUNTERS",
+                "COMPARISON",
+                "COMPARISON",
+                "COMPARISON",
+            ],
+        )
+        self.assertTrue(all("bitwise_equal=yes" in line for line in lines[-3:]))
+
+    def test_configuration_output_bytes_and_shape(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+            output = Path(directory) / "configuration.txt"
+            completed = invoke(
+                "run",
+                "--engine",
+                "event",
+                *MICRO_OPTIONS,
+                "--json",
+                "--output",
+                str(output),
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            content = output.read_bytes()
+            self.assertEqual(
+                hashlib.sha256(content).hexdigest(),
+                "18a5c53e116dbff19a1c4c48a47aa9e895e980d685a0ae5b92a8e2804ae363f9",
+            )
+            lines = content.decode("utf-8").splitlines()
+            self.assertEqual(
+                lines[:3],
+                [
+                    "# dense_random C++20 configuration",
+                    "# engine event seed 42 N 16 box 5.2844363968080144 radius 0.5",
+                    "# columns: particle x y radius",
+                ],
+            )
+            self.assertEqual(len(lines), 19)
+            for expected_id, line in enumerate(lines[3:]):
+                fields = line.split()
+                self.assertEqual(len(fields), 4)
+                self.assertEqual(int(fields[0]), expected_id)
+                self.assertGreaterEqual(float(fields[1]), 0.0)
+                self.assertLess(float(fields[1]), 5.2844363968080144)
+                self.assertGreaterEqual(float(fields[2]), 0.0)
+                self.assertLess(float(fields[2]), 5.2844363968080144)
+                self.assertEqual(float(fields[3]), 0.5)
+
+    def test_aliases_and_implicit_run(self) -> None:
+        canonical = invoke("run", "--engine", "event", *MICRO_OPTIONS, "--json")
+        alias = invoke("run", "--engine", "event-fast", *MICRO_OPTIONS, "--json")
+        implicit = invoke("--engine", "event", *MICRO_OPTIONS, "--json")
+        for completed in (canonical, alias, implicit):
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+        canonical_result = parse_json_lines(canonical.stdout)[0]
+        for completed in (alias, implicit):
+            result = parse_json_lines(completed.stdout)[0]
+            self.assertEqual(result["engine"], "event")
+            self.assertEqual(result["state"], canonical_result["state"])
+            self.assertEqual(result["counters"], canonical_result["counters"])
+
+        help_outputs = []
+        for arguments in (("--help",), ("-h",), ("help",), ("run", "--help")):
+            completed = invoke(*arguments)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            help_outputs.append(completed.stdout)
+        self.assertTrue(all(output == help_outputs[0] for output in help_outputs))
+        self.assertIn("(default event)", help_outputs[0])
+        self.assertIn("(default 42)", help_outputs[0])
+
+    def test_self_test_aliases(self) -> None:
+        outputs = []
+        for argument in ("self-test", "--self-test"):
+            completed = invoke(argument)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            outputs.append(completed.stdout)
+        for output in outputs:
+            self.assertRegex(
+                output,
+                r"^SELF_TEST PASS checksum=0xf24084dada512ddb steps=9 "
+                r".* event_rebuilds=8\n$",
+            )
+
+    def test_errors_are_stable_and_machine_visible(self) -> None:
+        cases = [
+            (
+                ("run", "--engine", "event", *MICRO_OPTIONS, "--max-trials", "1", "--json"),
+                "ERROR: relocation trial limit exhausted for particle 7\n",
+            ),
+            (
+                ("run", "--engine", "does-not-exist"),
+                "ERROR: unknown engine: does-not-exist\n",
+            ),
+            (
+                ("run", "--n", "0"),
+                "ERROR: particle count must be in [1, INT_MAX]\n",
+            ),
+            (
+                ("run", "--threads", "-1"),
+                "ERROR: threads must be nonnegative (zero means runtime default)\n",
+            ),
+        ]
+        for arguments, expected_stderr in cases:
+            with self.subTest(arguments=arguments):
+                completed = invoke(*arguments)
+                self.assertEqual(completed.returncode, 2)
+                self.assertEqual(completed.stdout, "")
+                self.assertEqual(completed.stderr, expected_stderr)
+
+    def test_default_integration_checksum(self) -> None:
+        completed = invoke("--json", timeout=20.0)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        result = parse_json_lines(completed.stdout)[0]
+        self.assertEqual(result["engine"], "event")
+        self.assertEqual(result["n"], 4096)
+        self.assertEqual(result["seed"], 42)
+        self.assertEqual(result["threads"], 1)
+        self.assertEqual(result["state"]["checksum"], "0x706d9db1c8213c8b")  # type: ignore[index]
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["oracle"]["pairs"], 8_386_560)  # type: ignore[index]
+        self.assertEqual(result["oracle"]["overlaps"], 0)  # type: ignore[index]
+        self.assertEqual(result["counters"]["steps"], 2536)  # type: ignore[index]
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

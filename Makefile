@@ -7,7 +7,7 @@ DEBUG_FLAGS := -O0 -g3 -D_GLIBCXX_ASSERTIONS
 ASAN_FLAGS := -O1 -g3 -fsanitize=address,undefined -fno-omit-frame-pointer \
 	-fno-sanitize-recover=all
 
-.PHONY: all release debug asan test asan-test benchmark benchmark-smoke clean
+.PHONY: all release debug asan test test-cli asan-test benchmark benchmark-smoke clean
 
 BENCHMARK_SEEDS ?= 1:31
 BENCHMARK_REPEATS ?= 3
@@ -33,6 +33,11 @@ dense_random_asan: dense_random.cpp
 test: dense_random dense_random_debug
 	./dense_random self-test
 	OMP_NUM_THREADS=4 ./dense_random_debug self-test
+	$(MAKE) test-cli
+	./scripts/benchmark.py --self-test
+
+test-cli: dense_random
+	python3 tests/test_cli.py
 
 asan-test: dense_random_asan
 	OMP_NUM_THREADS=2 ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 ./dense_random_asan self-test
