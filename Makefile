@@ -30,7 +30,7 @@ DEPENDENCIES := $(RELEASE_OBJECTS:.o=.d) $(DEBUG_OBJECTS:.o=.d) \
 
 .PHONY: all release debug asan test test-unit test-cli test-cli-unit test-cell-list \
 	test-foundation test-initialization test-reference test-validation \
-	asan-test benchmark benchmark-smoke clean
+	asan-test benchmark benchmark-smoke parity clean
 
 .SECONDARY: $(DEBUG_UNIT_TEST_OBJECTS) $(ASAN_UNIT_TEST_OBJECTS)
 
@@ -49,6 +49,9 @@ $(ASAN_DIR)/test_initialization: $(ASAN_DIR)/src/dense_random/cell_list.o \
 BENCHMARK_SEEDS ?= 1:31
 BENCHMARK_REPEATS ?= 3
 BENCHMARK_RESULTS_DIR ?= results
+PARITY_BASELINE ?=
+PARITY_SEEDS ?= 1:9,10:13
+PARITY_REPEATS ?= 3
 
 all: release
 
@@ -101,6 +104,7 @@ test: dense_random dense_random_debug
 	$(MAKE) test-unit
 	$(MAKE) test-cli
 	./scripts/benchmark.py --self-test
+	./scripts/compare_binaries.py --self-test
 
 test-unit: $(DEBUG_UNIT_TESTS)
 	@for test in $(DEBUG_UNIT_TESTS); do "$$test" || exit $$?; done
@@ -149,6 +153,21 @@ benchmark-smoke: dense_random
 	./dense_random run --engine all --particles 256 --seed 123456789 \
 		--pf-in 0.35 --pf-end 0.45 --mc-sweeps 8 \
 		--compression-a 250 --epsilon-floor 0.001 --threads 6
+
+parity: dense_random
+	@if test -z "$(PARITY_BASELINE)"; then \
+		echo "ERROR: set PARITY_BASELINE to the pre-refactor executable" >&2; \
+		exit 2; \
+	fi
+	mkdir -p $(BENCHMARK_RESULTS_DIR)
+	./scripts/compare_binaries.py \
+		--baseline "$(PARITY_BASELINE)" --candidate ./dense_random \
+		--seeds $(PARITY_SEEDS) --repeats $(PARITY_REPEATS) \
+		--n 4096 --threads 6 --affinity 0-5 \
+		--env OMP_PROC_BIND=close --env OMP_PLACES=cores \
+		--timeout 600 \
+		--json-out $(BENCHMARK_RESULTS_DIR)/refactor_parity.json \
+		--markdown-out $(BENCHMARK_RESULTS_DIR)/refactor_parity.md
 
 clean:
 	rm -rf build

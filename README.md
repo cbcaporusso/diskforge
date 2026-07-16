@@ -86,6 +86,22 @@ from `make` when needed. The harness exits nonzero when any run fails even
 though it still writes both reports; this is intentional so the stochastic
 relocation cap cannot disappear from a speedup summary.
 
+To compare two builds of the same engines after a refactor, use the separate
+binary-parity harness:
+
+```bash
+PARITY_BASELINE=/path/to/pre-refactor/dense_random make parity
+```
+
+It randomizes adjacent baseline/candidate order for every engine, seed, and
+repeat; requires exact state, oracle, and work-counter equality (apart from the
+documented `sqrt_calls` instrumentation change); retains child failures; and
+reports seed-clustered confidence intervals for compression, accounted total,
+and observed process wall time. The default engineering no-regression gate
+requires the lower 95% confidence bound for baseline/candidate time to be at
+least 0.95 for every metric and engine. Both executables are hashed before and
+after the campaign, and the JSON/Markdown reports are atomically replaced.
+
 For custom experiments:
 
 ```bash
