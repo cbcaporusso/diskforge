@@ -86,6 +86,10 @@ struct SimulationState {
           radius(initial.radius),
           box(initial.box),
           cells(initial.box, 2.0 * final_radius, initial.points.size()) {
+        if (!(radius <= final_radius)) [[unlikely]] {
+            throw std::logic_error(
+                "initial radius exceeds the requested final radius");
+        }
         for (std::size_t particle = 0; particle < points.size(); ++particle) {
             cells.add(static_cast<int>(particle), points[particle]);
         }
@@ -409,12 +413,6 @@ struct RunResult {
     std::uint64_t state_checksum = 0;
 };
 
-double compression_increment(double radius, const Parameters& parameters) {
-    return 1.0 / (parameters.compression_a * radius) -
-           1.0 / (parameters.compression_a * parameters.final_radius) +
-           parameters.epsilon_floor;
-}
-
 enum class EventScheduleOrigin {
     initial,
     local,
@@ -572,12 +570,7 @@ class EventCalendar {
             if (radii.size() - 1U >= parameters.max_compression_steps) {
                 throw std::runtime_error("compression step limit exhausted");
             }
-            const double increment = compression_increment(radii.back(), parameters);
-            if (!(increment > 0.0) || !std::isfinite(increment)) {
-                throw std::runtime_error("non-positive or non-finite compression increment");
-            }
-            radii.push_back(
-                std::min(parameters.final_radius, radii.back() + increment));
+            radii.push_back(next_compression_radius(radii.back(), parameters));
         }
         return radii;
     }
@@ -786,11 +779,8 @@ RunResult run_engine(const InitialConfiguration& initial,
             if (counters.compression_steps >= parameters.max_compression_steps) {
                 throw std::runtime_error("compression step limit exhausted");
             }
-            const double increment = compression_increment(state.radius, parameters);
-            if (!(increment > 0.0) || !std::isfinite(increment)) {
-                throw std::runtime_error("non-positive or non-finite compression increment");
-            }
-            state.radius = std::min(parameters.final_radius, state.radius + increment);
+            state.radius =
+                next_compression_radius(state.radius, parameters);
             ++counters.compression_steps;
 
             const auto discovery_start = Clock::now();

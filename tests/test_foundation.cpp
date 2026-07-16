@@ -170,6 +170,17 @@ void test_parameter_contract() {
                     0x3fdd363d1848dcbfULL,
             "default derived geometry known answer differs");
 
+    Parameters equal_fraction;
+    equal_fraction.particle_count = 1;
+    equal_fraction.initial_packing_fraction = 0.01;
+    equal_fraction.final_packing_fraction = 0.01;
+    equal_fraction.final_radius = 3.7;
+    const double equal_box = dense_random::box_length(equal_fraction);
+    require(std::bit_cast<std::uint64_t>(
+                dense_random::initial_radius(equal_fraction, equal_box)) ==
+                std::bit_cast<std::uint64_t>(equal_fraction.final_radius),
+            "equal packing fractions did not preserve the exact target radius");
+
     require(dense_random::parse_engine("scan-legacy") == Engine::scan_legacy &&
                 dense_random::parse_engine("scan-fast") == Engine::scan_fast &&
                 dense_random::parse_engine("scan-omp") == Engine::scan_omp &&
@@ -201,6 +212,46 @@ void test_parameter_contract() {
         "non-finite derived box was accepted");
 }
 
+void test_compression_schedule_progress() {
+    Parameters parameters;
+    parameters.final_radius = 0.5;
+    parameters.compression_a = 250.0;
+    parameters.epsilon_floor = 0.001;
+
+    const double radius = 0.44095855184409843;
+    const double increment =
+        dense_random::compression_increment(radius, parameters);
+    const double next =
+        dense_random::next_compression_radius(radius, parameters);
+    require(std::bit_cast<std::uint64_t>(increment) ==
+                0x3f60f782c4935bdaULL &&
+                std::bit_cast<std::uint64_t>(next) ==
+                    0x3fdc5a993d4d1d45ULL,
+            "compression schedule known answer differs");
+
+    require(dense_random::next_compression_radius(
+                std::nextafter(parameters.final_radius, 0.0), parameters) ==
+                parameters.final_radius,
+            "compression schedule did not clamp to the exact target radius");
+
+    parameters.final_radius = 1.0e150;
+    parameters.compression_a = 5000.0;
+    parameters.epsilon_floor = 1.0e-300;
+    require_throws<std::runtime_error>(
+        [&] {
+            (void)dense_random::next_compression_radius(
+                9.0e149, parameters);
+        },
+        "non-advancing floating-point radius was accepted");
+
+    parameters.final_radius = 1.0;
+    parameters.compression_a = std::numeric_limits<double>::infinity();
+    parameters.epsilon_floor = std::numeric_limits<double>::infinity();
+    require_throws<std::runtime_error>(
+        [&] { (void)dense_random::next_compression_radius(0.5, parameters); },
+        "non-finite compression increment was accepted");
+}
+
 }  // namespace
 
 int main() {
@@ -209,6 +260,7 @@ int main() {
         test_periodic_geometry();
         test_contact_guard();
         test_parameter_contract();
+        test_compression_schedule_progress();
         std::cout << "FOUNDATION_TEST PASS\n";
         return 0;
     } catch (const std::exception& error) {

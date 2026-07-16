@@ -1,5 +1,6 @@
 #include "dense_random/foundation.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -95,6 +96,10 @@ double box_length(const Parameters& parameters) {
 }
 
 double initial_radius(const Parameters& parameters, double box) {
+    if (parameters.initial_packing_fraction ==
+        parameters.final_packing_fraction) {
+        return parameters.final_radius;
+    }
     const double radius =
         std::sqrt(parameters.initial_packing_fraction * box * box /
                   (static_cast<double>(parameters.particle_count) * kPi));
@@ -102,7 +107,10 @@ double initial_radius(const Parameters& parameters, double box) {
         throw std::invalid_argument(
             "derived initial radius is non-finite; use a smaller physical scale");
     }
-    return radius;
+    // Algebraically radius <= final_radius because pf-in <= pf-end. The box
+    // round trip can exceed that endpoint by one ULP, so enforce the physical
+    // invariant explicitly.
+    return std::min(radius, parameters.final_radius);
 }
 
 }  // namespace dense_random

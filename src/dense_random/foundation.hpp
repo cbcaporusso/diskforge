@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -151,6 +152,29 @@ struct Parameters {
 void validate_parameters(const Parameters& parameters);
 double box_length(const Parameters& parameters);
 double initial_radius(const Parameters& parameters, double box);
+
+inline double compression_increment(double radius,
+                                    const Parameters& parameters) {
+    return 1.0 / (parameters.compression_a * radius) -
+           1.0 / (parameters.compression_a * parameters.final_radius) +
+           parameters.epsilon_floor;
+}
+
+inline double next_compression_radius(double radius,
+                                      const Parameters& parameters) {
+    const double increment = compression_increment(radius, parameters);
+    if (!(increment > 0.0) || !std::isfinite(increment)) [[unlikely]] {
+        throw std::runtime_error(
+            "non-positive or non-finite compression increment");
+    }
+    const double next_radius =
+        std::min(parameters.final_radius, radius + increment);
+    if (!(next_radius > radius)) [[unlikely]] {
+        throw std::runtime_error(
+            "compression increment does not advance the floating-point radius");
+    }
+    return next_radius;
+}
 
 inline bool strict_overlap_from_squared(double distance_squared,
                                         double diameter,

@@ -285,6 +285,31 @@ class CliContractTests(unittest.TestCase):
         )
         self.assertTrue(all("bitwise_equal=yes" in line for line in lines[-3:]))
 
+    def test_equal_packing_fraction_has_exact_zero_step_endpoint(self) -> None:
+        completed = invoke(
+            "run",
+            "--engine",
+            "all",
+            "--n",
+            "1",
+            "--pf-in",
+            "0.01",
+            "--pf-end",
+            "0.01",
+            "--radius-end",
+            "3.7",
+            "--mc-sweeps",
+            "0",
+            "--json",
+            "--no-output",
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        results = parse_json_lines(completed.stdout)
+        self.assertEqual(len(results), 4)
+        for result in results:
+            self.assertEqual(result["state"]["radius"], 3.7)  # type: ignore[index]
+            self.assertEqual(result["counters"]["steps"], 0)  # type: ignore[index]
+
     def test_openmp_runtime_profiles_are_reproducible(self) -> None:
         common = [
             *MICRO_OPTIONS,
@@ -463,6 +488,33 @@ class CliContractTests(unittest.TestCase):
                 ),
                 "ERROR: derived box length is non-finite; reduce --radius-end, "
                 "--particles, or the packing-fraction range\n",
+            ),
+            (
+                (
+                    "run",
+                    "--engine",
+                    "event",
+                    "--n",
+                    "16",
+                    "--pf-in",
+                    "0.5",
+                    "--pf-end",
+                    "0.6",
+                    "--radius-end",
+                    "1e150",
+                    "--compression-a",
+                    "5000",
+                    "--epsilon-floor",
+                    "1e-300",
+                    "--mc-sweeps",
+                    "0",
+                    "--max-steps",
+                    "1000000",
+                    "--skip-oracle",
+                    "--json",
+                ),
+                "ERROR: compression increment does not advance the "
+                "floating-point radius\n",
             ),
         ]
         for arguments, expected_stderr in cases:
