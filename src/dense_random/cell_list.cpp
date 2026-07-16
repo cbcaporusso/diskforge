@@ -6,6 +6,18 @@
 #include <stdexcept>
 
 namespace dense_random {
+namespace {
+
+// The grid owns this fixed metadata even when every cell is empty. Bounding it
+// at 64 MiB prevents an accidentally tiny cutoff from turning a dilute system
+// into an unbounded allocation, while retaining about one million cells on the
+// usual 64-bit libstdc++ ABI.
+constexpr std::size_t kFixedCellMetadataBudgetBytes = 64U * 1024U * 1024U;
+
+constexpr std::size_t kFixedMetadataBytesPerCell =
+    sizeof(std::vector<int>) + sizeof(std::array<int, 9>) + sizeof(int);
+
+}  // namespace
 
 PeriodicCellList::PeriodicCellList(double box,
                                    double interaction_cutoff,
@@ -13,8 +25,7 @@ PeriodicCellList::PeriodicCellList(double box,
     : box_(box),
       cells_per_axis_(compute_cells_per_axis(box, interaction_cutoff)),
       cell_size_(box / static_cast<double>(cells_per_axis_)),
-      members_(static_cast<std::size_t>(cells_per_axis_) *
-               static_cast<std::size_t>(cells_per_axis_)),
+      members_(compute_cell_count(cells_per_axis_)),
       neighbor_cells_(members_.size()),
       neighbor_cell_counts_(members_.size(), 0),
       particle_cell_(particle_count, -1),
@@ -130,6 +141,27 @@ int PeriodicCellList::compute_cells_per_axis(double box, double interaction_cuto
         throw std::invalid_argument("cell count exceeds the supported integer range");
     }
     return std::max(1, static_cast<int>(cells));
+}
+
+std::size_t PeriodicCellList::compute_cell_count(int cells_per_axis) {
+    if (cells_per_axis <= 0) {
+        throw std::invalid_argument("cell-grid axis count must be positive");
+    }
+    const std::size_t axis = static_cast<std::size_t>(cells_per_axis);
+    if (axis > std::numeric_limits<std::size_t>::max() / axis) {
+        throw std::invalid_argument("cell-grid square overflows the supported size range");
+    }
+
+    const std::size_t cell_count = axis * axis;
+    if (cell_count > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        throw std::invalid_argument(
+            "cell grid exceeds the supported signed cell-index range");
+    }
+    if (cell_count > kFixedCellMetadataBudgetBytes / kFixedMetadataBytesPerCell) {
+        throw std::invalid_argument(
+            "cell grid exceeds the 64 MiB fixed-metadata budget");
+    }
+    return cell_count;
 }
 
 bool PeriodicCellList::point_is_in_box(const Point& point) const {

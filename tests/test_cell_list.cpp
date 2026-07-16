@@ -1,6 +1,7 @@
 #include "dense_random/cell_list.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <iostream>
@@ -26,6 +27,19 @@ void require_throws(Operation&& operation, const std::string& message) {
     try {
         std::forward<Operation>(operation)();
     } catch (const Exception&) {
+        return;
+    }
+    throw std::runtime_error(message);
+}
+
+template <typename Exception, typename Operation>
+void require_throws_containing(Operation&& operation,
+                               const std::string& expected,
+                               const std::string& message) {
+    try {
+        std::forward<Operation>(operation)();
+    } catch (const Exception& error) {
+        require(std::string(error.what()).find(expected) != std::string::npos, message);
         return;
     }
     throw std::runtime_error(message);
@@ -265,6 +279,51 @@ void test_constructor_rejections() {
         "cell width smaller than the interaction cutoff was accepted");
 }
 
+void test_grid_allocation_limits() {
+    PeriodicCellList ordinary_noninteger_grid(7.5, 2.0, 0);
+    require(ordinary_noninteger_grid.cells_per_axis() == 3,
+            "ordinary floor-based cell count changed");
+    require(ordinary_noninteger_grid.cell_size() == 2.5,
+            "ordinary noninteger-ratio cell width changed");
+
+    constexpr std::size_t metadata_budget_bytes = 64U * 1024U * 1024U;
+    constexpr std::size_t metadata_bytes_per_cell =
+        sizeof(std::vector<int>) + sizeof(std::array<int, 9>) + sizeof(int);
+    constexpr std::size_t maximum_cells =
+        metadata_budget_bytes / metadata_bytes_per_cell;
+
+    std::size_t largest_axis_within_budget =
+        static_cast<std::size_t>(std::sqrt(static_cast<long double>(maximum_cells)));
+    while (largest_axis_within_budget + 1U <=
+           maximum_cells / (largest_axis_within_budget + 1U)) {
+        ++largest_axis_within_budget;
+    }
+    while (largest_axis_within_budget >
+           maximum_cells / largest_axis_within_budget) {
+        --largest_axis_within_budget;
+    }
+    const std::size_t first_axis_over_budget = largest_axis_within_budget + 1U;
+
+    require(largest_axis_within_budget <=
+                maximum_cells / largest_axis_within_budget &&
+                first_axis_over_budget > maximum_cells / first_axis_over_budget,
+            "test did not identify the fixed-metadata budget boundary");
+    require_throws_containing<std::invalid_argument>(
+        [first_axis_over_budget] {
+            PeriodicCellList cells(static_cast<double>(first_axis_over_budget), 1.0, 0);
+        },
+        "64 MiB fixed-metadata budget",
+        "first grid above the fixed-metadata budget was not rejected clearly");
+
+    require_throws_containing<std::invalid_argument>(
+        [] {
+            PeriodicCellList cells(
+                static_cast<double>(std::numeric_limits<int>::max()), 1.0, 0);
+        },
+        "signed cell-index range",
+        "extreme in-range axis count was not rejected before allocation");
+}
+
 }  // namespace
 
 int main() {
@@ -275,6 +334,7 @@ int main() {
         test_move_between_cells_and_high_occupancy();
         test_validation_and_transactional_failures();
         test_constructor_rejections();
+        test_grid_allocation_limits();
         std::cout << "CELL_LIST_TEST PASS\n";
         return 0;
     } catch (const std::exception& error) {

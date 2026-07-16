@@ -141,6 +141,15 @@ seeded shuffled visit order. `--init rsa` enables true random sequential
 adsorption; near its jamming density it can exhaust `--rsa-attempts`, so
 lattice-MC is the robust default.
 
+Linked-cell construction validates the squared grid size before allocating any
+grid vectors. It rejects grids whose empty fixed metadata (occupant-vector
+headers, nine-cell stencils, and stencil counts) would exceed 64 MiB, or whose
+cell IDs would exceed the signed-integer representation, with
+`std::invalid_argument`. This ceiling is about one million empty cells on the
+supported 64-bit toolchain—roughly 190 times the default 4096-particle grid—so
+normal trajectories and cell ordering are unchanged while pathological dilute
+geometries fail deterministically instead of through `std::bad_alloc`.
+
 ## Reconstructed semantics
 
 At each radius increment, an “overlapping representative” is every particle

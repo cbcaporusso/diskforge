@@ -67,6 +67,7 @@ class PeriodicCellList {
 
   private:
     static int compute_cells_per_axis(double box, double interaction_cutoff);
+    static std::size_t compute_cell_count(int cells_per_axis);
     bool point_is_in_box(const Point& point) const;
 
     template <typename Visitor>
