@@ -1,7 +1,9 @@
 # dense_random: reproducible CPU round
 
-`dense_random.cpp` is a self-contained C++20 reconstruction of the original
-periodic hard-disk compression program. The untouched source is archived as
+`dense_random` is a C++20 reconstruction of the original periodic hard-disk
+compression program. The application entry point and reusable simulation
+foundations live under `src/`; the engine driver is being decomposed
+incrementally from `dense_random.cpp`. The untouched source is archived as
 `dense_random_legacy.cpp` (SHA-256
 `1f6b8fba7f65a2a2f7e442c77736306e4dd886b862da3c8ca96357e53e86704e`);
 it still refers to the unavailable historical headers and is not part of the

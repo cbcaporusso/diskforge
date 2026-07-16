@@ -7,7 +7,9 @@ DEBUG_FLAGS := -O0 -g3 -D_GLIBCXX_ASSERTIONS
 ASAN_FLAGS := -O1 -g3 -fsanitize=address,undefined -fno-omit-frame-pointer \
 	-fno-sanitize-recover=all
 INCLUDE_FLAGS := -Isrc
-SOURCES := src/main.cpp dense_random.cpp
+# Release LTO code layout is sensitive to object order. Keep dependency-leaf
+# objects first; this order is benchmarked after each numerical extraction.
+SOURCES := src/dense_random/foundation.cpp src/main.cpp dense_random.cpp
 RELEASE_DIR := build/release
 DEBUG_DIR := build/debug
 ASAN_DIR := build/asan
