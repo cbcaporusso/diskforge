@@ -100,7 +100,11 @@ Every report also gives attempted/completed/failed runs per engine and the
 fraction of scheduled baseline/candidate pairs that both completed and matched
 the configured equivalence field. The machine manifest records the executable's
 Git repository, commit, and dirty state when those can be established without
-guessing; copied binaries outside a worktree are labeled unavailable.
+guessing; copied binaries outside a worktree are labeled unavailable. The
+manifest is captured before scheduling, and the resolved executable path and
+SHA-256 are checked again after the last child; a mutation invalidates the
+campaign. Report destinations must be distinct and are atomically replaced
+from checked sibling temporary files.
 
 Thread results include speedup and parallel efficiency. GPU results are compared
 against the best measured CPU implementation, not only the serial legacy

@@ -64,7 +64,9 @@ make benchmark             # 30 seeds x 3 paired repeats; writes results/
 then runs all four engines and reports baseline-relative speedups plus
 exact/max-coordinate agreement.
 Use `--output configuration.txt` to write coordinates (engine suffixes are
-added for an `all` run). See `./dense_random --help` for all controls.
+added for an `all` run). Coordinate sets are staged and checked before atomic
+replacement, and no success record is emitted if staging fails. See
+`./dense_random --help` for all controls.
 
 The primary `make benchmark` target uses `scripts/benchmark.py`, pins the six
 physical cores, randomizes adjacent baseline/candidate order, retains timeouts
@@ -72,6 +74,11 @@ and nonzero exits, checksum-gates exact pairs, and reports clustered-bootstrap
 confidence intervals for compression, accounted total, and observed process
 wall time. Reports include per-engine completion, matched-pair coverage, and
 the source commit/dirty state when the executable is inside a Git worktree.
+Executable provenance is captured before the first child run and its path and
+SHA-256 are verified again afterward; a mutation invalidates otherwise
+successful timings. JSON and Markdown reports are written through checked
+sibling temporary files, and aliased report paths are rejected before work
+starts.
 Override `BENCHMARK_SEEDS`, `BENCHMARK_REPEATS`, or `BENCHMARK_RESULTS_DIR`
 from `make` when needed. The harness exits nonzero when any run fails even
 though it still writes both reports; this is intentional so the stochastic

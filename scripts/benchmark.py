@@ -305,6 +305,85 @@ def machine_manifest(program: str, compiler_command: str) -> dict[str, Any]:
     }
 
 
+def verify_executable_integrity(binary_manifest: Mapping[str, Any]) -> dict[str, Any]:
+    """Re-resolve and hash the benchmark executable after all child runs.
+
+    A benchmark assembled from runs produced by more than one executable is not
+    valid evidence, even when every child process otherwise succeeds.  Missing
+    pre-run provenance is reported as unavailable; an executable that becomes
+    unreadable after a successful pre-run hash is treated as changed.
+    """
+
+    requested = binary_manifest.get("requested_path")
+    initial_path = binary_manifest.get("resolved_path")
+    initial_sha256 = binary_manifest.get("sha256")
+    result: dict[str, Any] = {
+        "verified_at": utc_now(),
+        "requested_path": requested,
+        "initial_resolved_path": initial_path,
+        "final_resolved_path": None,
+        "initial_sha256": initial_sha256,
+        "final_sha256": None,
+        "unchanged": None,
+        "status": "unavailable",
+    }
+    if not requested or not initial_path or not initial_sha256:
+        result["error"] = "pre-run executable path or SHA-256 was unavailable"
+        return result
+
+    final_path = resolve_executable(str(requested))
+    result["final_resolved_path"] = str(final_path) if final_path else None
+    if final_path is None:
+        result.update(
+            {
+                "unchanged": False,
+                "status": "changed",
+                "error": "benchmark executable could not be resolved after the runs",
+            }
+        )
+        return result
+
+    final_sha256 = sha256_file(final_path)
+    result["final_sha256"] = final_sha256
+    same_path = str(final_path) == str(initial_path)
+    same_hash = final_sha256 is not None and final_sha256 == initial_sha256
+    unchanged = same_path and same_hash
+    result.update(
+        {
+            "unchanged": unchanged,
+            "status": "unchanged" if unchanged else "changed",
+        }
+    )
+    if not unchanged:
+        details: list[str] = []
+        if not same_path:
+            details.append("resolved executable path changed")
+        if final_sha256 is None:
+            details.append("post-run SHA-256 could not be read")
+        elif not same_hash:
+            details.append("executable SHA-256 changed")
+        result["error"] = "; ".join(details)
+    return result
+
+
+def invalidate_runs_for_executable_change(
+    runs: Sequence[dict[str, Any]], integrity: Mapping[str, Any]
+) -> None:
+    """Exclude otherwise-successful timings when executable integrity failed."""
+
+    if integrity.get("unchanged") is not False:
+        return
+    message = str(
+        integrity.get("error")
+        or "benchmark executable changed while the benchmark was running"
+    )
+    for run in runs:
+        if run.get("status") == "ok":
+            run["status"] = "executable_changed"
+            run["error"] = message
+            run["metrics"] = {}
+
+
 def parse_one_json_object_line(stdout: str) -> tuple[dict[str, Any], int]:
     """Return the sole JSON-object line and its one-based line number.
 
@@ -990,6 +1069,7 @@ def markdown_report(report: Mapping[str, Any]) -> str:
     binary = machine["binary"]
     compiler = machine["compiler"]
     source_control = machine.get("source_control", {})
+    executable_integrity = report.get("executable_integrity", {})
     dirty = source_control.get("dirty")
     git_state = "dirty" if dirty is True else "clean" if dirty is False else "unavailable"
     child_environment = config["child_environment"]
@@ -997,6 +1077,14 @@ def markdown_report(report: Mapping[str, Any]) -> str:
         ", ".join(f"`{key}={value}`" for key, value in sorted(child_environment.items()))
         if child_environment
         else "none"
+    )
+    binary_unchanged = executable_integrity.get("unchanged")
+    binary_unchanged_text = (
+        "yes"
+        if binary_unchanged is True
+        else "no"
+        if binary_unchanged is False
+        else "unavailable"
     )
     lines = [
         "# Dense-random benchmark report",
@@ -1025,6 +1113,9 @@ def markdown_report(report: Mapping[str, Any]) -> str:
         f"- Child environment overrides: {environment_text}",
         f"- Binary: `{binary['resolved_path'] or 'unavailable'}`",
         f"- Binary SHA-256: `{binary['sha256'] or 'unavailable'}`",
+        "- Post-run binary SHA-256: "
+        f"`{executable_integrity.get('final_sha256') or 'unavailable'}`",
+        f"- Binary unchanged during benchmark: `{binary_unchanged_text}`",
         f"- Compiler: `{compiler.get('version') or 'unavailable'}`",
         f"- Git repository: `{source_control.get('repository_root') or 'unavailable'}`",
         f"- Git commit: `{source_control.get('commit') or 'unavailable'}`",
@@ -1043,6 +1134,13 @@ def markdown_report(report: Mapping[str, Any]) -> str:
         "| Status | Count |",
         "|---|---:|",
     ]
+    if executable_integrity.get("unchanged") is False:
+        reason = str(executable_integrity.get("error") or "integrity check failed")
+        lines[2:2] = [
+            "> INVALID BENCHMARK EVIDENCE: the executable changed during the run.",
+            f"> Reason: {reason}",
+            "",
+        ]
     for status, count in sorted(report["run_status_counts"].items()):
         lines.append(f"| {status} | {count} |")
 
@@ -1218,27 +1316,86 @@ def markdown_report(report: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def resolved_output_path(value: str) -> Path:
+    """Return a canonical absolute output path without requiring it to exist."""
+
+    try:
+        return Path(value).expanduser().resolve(strict=False)
+    except (OSError, RuntimeError, ValueError) as error:
+        raise ConfigurationError(f"cannot resolve output path {value!r}: {error}") from error
+
+
+def validate_distinct_output_paths(
+    json_out: str | None, markdown_out: str | None
+) -> None:
+    """Reject two file outputs that name the same target or existing inode."""
+
+    if not json_out or json_out == "-" or not markdown_out or markdown_out == "-":
+        return
+    json_path = resolved_output_path(json_out)
+    markdown_path = resolved_output_path(markdown_out)
+    aliased = json_path == markdown_path
+    if not aliased:
+        try:
+            aliased = os.path.samefile(json_path, markdown_path)
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        except OSError as error:
+            raise ConfigurationError(
+                f"cannot compare output paths {json_out!r} and {markdown_out!r}: {error}"
+            ) from error
+    if aliased:
+        raise ConfigurationError(
+            "--json-out and --markdown-out must name distinct files "
+            f"({json_out!r} aliases {markdown_out!r})"
+        )
+
+
+def atomic_replace_text(path: Path, text: str) -> None:
+    """Durably stage ``text`` beside ``path`` and atomically replace ``path``."""
+
+    path = path.expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as handle:
+            descriptor = -1
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        try:
+            if descriptor >= 0:
+                os.close(descriptor)
+        finally:
+            try:
+                temporary_path.unlink()
+            except FileNotFoundError:
+                pass
+
+
 def write_artifacts(
     report: Mapping[str, Any],
     *,
     json_out: str | None,
     markdown_out: str | None,
 ) -> None:
+    validate_distinct_output_paths(json_out, markdown_out)
     json_text = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
     markdown_text = markdown_report(report)
     stdout_parts: list[str] = []
 
     if json_out and json_out != "-":
-        path = Path(json_out)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json_text, encoding="utf-8")
+        atomic_replace_text(Path(json_out), json_text)
     else:
         stdout_parts.append(json_text.rstrip())
 
     if markdown_out and markdown_out != "-":
-        path = Path(markdown_out)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(markdown_text, encoding="utf-8")
+        atomic_replace_text(Path(markdown_out), markdown_text)
     else:
         stdout_parts.append(markdown_text.rstrip())
 
@@ -1402,6 +1559,7 @@ def validate_arguments(
     if args.bootstrap_samples < 1:
         raise ConfigurationError("--bootstrap-samples must be positive")
     child_environment = parse_environment(args.env)
+    validate_distinct_output_paths(args.json_out, args.markdown_out)
     if args.json_out == "-" and args.markdown_out == "-":
         # Both formats are still emitted, separated by a Markdown horizontal
         # rule. This check merely documents that the combination is intentional.
@@ -1435,6 +1593,76 @@ def run_self_tests() -> None:
         pass
     else:
         raise AssertionError("invalid environment assignment was accepted")
+
+    with tempfile.TemporaryDirectory(
+        prefix="dense-random-benchmark-transaction-test-"
+    ) as temp:
+        directory = Path(temp)
+        json_path = directory / "report.json"
+        lexical_alias = directory / "nested" / ".." / "report.json"
+        try:
+            validate_distinct_output_paths(str(json_path), str(lexical_alias))
+        except ConfigurationError:
+            pass
+        else:
+            raise AssertionError("lexically aliased output paths were accepted")
+
+        json_path.write_text("old\n", encoding="utf-8")
+        hard_link = directory / "hard-link.json"
+        os.link(json_path, hard_link)
+        try:
+            validate_distinct_output_paths(str(json_path), str(hard_link))
+        except ConfigurationError:
+            pass
+        else:
+            raise AssertionError("hard-linked output paths were accepted")
+        symbolic_link = directory / "symbolic-link.json"
+        symbolic_link.symlink_to(json_path.name)
+        try:
+            validate_distinct_output_paths(str(json_path), str(symbolic_link))
+        except ConfigurationError:
+            pass
+        else:
+            raise AssertionError("symbolically linked output paths were accepted")
+        validate_distinct_output_paths("-", "-")
+
+        before_entries = {path.name for path in directory.iterdir()}
+        old_inode = json_path.stat().st_ino
+        atomic_replace_text(json_path, "new benchmark report\n")
+        assert json_path.read_text(encoding="utf-8") == "new benchmark report\n"
+        assert json_path.stat().st_ino != old_inode
+        assert {path.name for path in directory.iterdir()} == before_entries
+
+        directory_target = directory / "cannot-replace-directory"
+        directory_target.mkdir()
+        try:
+            atomic_replace_text(directory_target, "must not remain staged\n")
+        except OSError:
+            pass
+        else:
+            raise AssertionError("atomic replacement unexpectedly replaced a directory")
+        assert not any(
+            path.name.startswith(f".{directory_target.name}.")
+            for path in directory.iterdir()
+        )
+
+        executable = directory / "synthetic-executable"
+        executable.write_bytes(b"initial executable bytes\n")
+        initial_binary = {
+            "requested_path": str(executable),
+            "resolved_path": str(executable.resolve()),
+            "sha256": sha256_file(executable),
+        }
+        assert verify_executable_integrity(initial_binary)["unchanged"] is True
+        executable.write_bytes(b"mutated executable bytes\n")
+        mutation = verify_executable_integrity(initial_binary)
+        assert mutation["unchanged"] is False
+        assert mutation["status"] == "changed"
+        assert mutation["final_sha256"] != mutation["initial_sha256"]
+        synthetic_run = {"status": "ok", "error": None, "metrics": {"time": 1.0}}
+        invalidate_runs_for_executable_change([synthetic_run], mutation)
+        assert synthetic_run["status"] == "executable_changed"
+        assert synthetic_run["metrics"] == {}
 
     expanded = expand_command(
         parse_template("{program} --engine {engine} --seed {seed}"),
@@ -1650,6 +1878,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(str(error))
 
     started_at = utc_now()
+    # Capture all potentially mutable provenance before even constructing the
+    # randomized schedule, and therefore before any child process can run.
+    machine = machine_manifest(args.program, args.compiler_command)
     schedule = schedule_blocks(seeds, args.repeats, engines, baseline, args.order_seed)
     runs: list[dict[str, Any]] = []
     for block in schedule:
@@ -1685,6 +1916,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
             )
 
+    executable_integrity = verify_executable_integrity(machine["binary"])
+    invalidate_runs_for_executable_change(runs, executable_integrity)
     candidates = [engine for engine in engines if engine != baseline]
     comparisons = build_comparisons(
         runs,
@@ -1736,7 +1969,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "harness-observed subprocess wall time including process startup and CLI"
             ),
         },
-        "machine": machine_manifest(args.program, args.compiler_command),
+        "machine": machine,
+        "executable_integrity": executable_integrity,
+        "benchmark_evidence_valid": executable_integrity.get("unchanged"),
         "schedule": schedule,
         "run_status_counts": dict(collections.Counter(run["status"] for run in runs)),
         "engine_run_completion": build_engine_run_completion(runs, engines),
