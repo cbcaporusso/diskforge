@@ -368,6 +368,28 @@ class CliContractTests(unittest.TestCase):
                 ("run", "--threads", "-1"),
                 "ERROR: threads must be nonnegative (zero means runtime default)\n",
             ),
+            (
+                (
+                    "run",
+                    "--engine",
+                    "event",
+                    "--n",
+                    "2",
+                    "--pf-in",
+                    "0.5",
+                    "--pf-end",
+                    "0.6",
+                    "--radius-end",
+                    "1e308",
+                    "--mc-sweeps",
+                    "0",
+                    "--max-steps",
+                    "2",
+                    "--json",
+                ),
+                "ERROR: derived box length is non-finite; reduce --radius-end, "
+                "--particles, or the packing-fraction range\n",
+            ),
         ]
         for arguments, expected_stderr in cases:
             with self.subTest(arguments=arguments):

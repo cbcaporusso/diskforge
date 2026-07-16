@@ -442,14 +442,27 @@ void validate_parameters(const Parameters& parameters) {
 }
 
 double box_length(const Parameters& parameters) {
-    return std::sqrt(kPi * static_cast<double>(parameters.particle_count) *
-                     parameters.final_radius * parameters.final_radius /
-                     parameters.final_packing_fraction);
+    const double box =
+        std::sqrt(kPi * static_cast<double>(parameters.particle_count) *
+                  parameters.final_radius * parameters.final_radius /
+                  parameters.final_packing_fraction);
+    if (!(box > 0.0) || !std::isfinite(box)) {
+        throw std::invalid_argument(
+            "derived box length is non-finite; reduce --radius-end, --particles, "
+            "or the packing-fraction range");
+    }
+    return box;
 }
 
 double initial_radius(const Parameters& parameters, double box) {
-    return std::sqrt(parameters.initial_packing_fraction * box * box /
-                     (static_cast<double>(parameters.particle_count) * kPi));
+    const double radius =
+        std::sqrt(parameters.initial_packing_fraction * box * box /
+                  (static_cast<double>(parameters.particle_count) * kPi));
+    if (!(radius > 0.0) || !std::isfinite(radius)) {
+        throw std::invalid_argument(
+            "derived initial radius is non-finite; use a smaller physical scale");
+    }
+    return radius;
 }
 
 struct InitStats {
@@ -537,6 +550,10 @@ InitialConfiguration initialize_lattice_mc(const Parameters& parameters) {
     ReproducibleRng rng(parameters.seed);
     InitStats stats;
     const double move_extent = parameters.mc_step_scale * radius;
+    if (!std::isfinite(move_extent)) {
+        throw std::invalid_argument(
+            "derived Monte Carlo move extent is non-finite; reduce --mc-step-scale");
+    }
     std::vector<std::size_t> visit_order(parameters.particle_count);
     std::iota(visit_order.begin(), visit_order.end(), 0);
     for (std::size_t sweep = 0; sweep < parameters.mc_sweeps; ++sweep) {
@@ -954,6 +971,17 @@ struct OracleResult {
 
 OracleResult final_oracle(const std::vector<Point>& points, double radius, double box) {
     const auto start = Clock::now();
+    if (!(radius > 0.0) || !std::isfinite(radius) || !(box > 0.0) ||
+        !std::isfinite(box)) {
+        throw std::invalid_argument("oracle requires a finite positive radius and box");
+    }
+    for (const Point& point : points) {
+        if (!std::isfinite(point.x) || !std::isfinite(point.y) || point.x < 0.0 ||
+            point.x >= box || point.y < 0.0 || point.y >= box) {
+            throw std::invalid_argument(
+                "oracle received a non-finite or out-of-box coordinate");
+        }
+    }
     OracleResult result;
     result.performed = true;
     const long double long_box = static_cast<long double>(box);
@@ -1919,6 +1947,15 @@ int self_test() {
     require(first_strict_event_step(strict_thresholds, 9.0, 0) ==
                 strict_thresholds.size(),
             "final-step tangency incorrectly produced an event");
+
+    bool non_finite_oracle_rejected = false;
+    try {
+        (void)final_oracle(
+            {{std::numeric_limits<double>::quiet_NaN(), 0.0}}, 0.5, 2.0);
+    } catch (const std::invalid_argument&) {
+        non_finite_oracle_rejected = true;
+    }
+    require(non_finite_oracle_rejected, "oracle accepted a non-finite coordinate");
 
     Parameters periodic_parameters = parameters;
     periodic_parameters.particle_count = 2;
