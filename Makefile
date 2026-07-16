@@ -10,15 +10,16 @@ INCLUDE_FLAGS := -Isrc
 # Release LTO code layout is sensitive to object order. This order is
 # intentional and is benchmarked after each numerical extraction.
 SOURCES := src/dense_random/validation.cpp src/dense_random/cell_list.cpp \
-	src/dense_random/initialization.cpp src/dense_random/reference_overlap.cpp \
-	src/main.cpp dense_random.cpp src/dense_random/foundation.cpp
+	src/dense_random/cli.cpp src/dense_random/initialization.cpp \
+	src/dense_random/reference_overlap.cpp src/main.cpp dense_random.cpp \
+	src/dense_random/foundation.cpp
 RELEASE_DIR := build/release
 DEBUG_DIR := build/debug
 ASAN_DIR := build/asan
 RELEASE_OBJECTS := $(addprefix $(RELEASE_DIR)/,$(SOURCES:.cpp=.o))
 DEBUG_OBJECTS := $(addprefix $(DEBUG_DIR)/,$(SOURCES:.cpp=.o))
 ASAN_OBJECTS := $(addprefix $(ASAN_DIR)/,$(SOURCES:.cpp=.o))
-UNIT_TESTS := cell_list foundation initialization reference_overlap validation
+UNIT_TESTS := cell_list cli foundation initialization reference_overlap validation
 DEBUG_UNIT_TEST_OBJECTS := $(UNIT_TESTS:%=$(DEBUG_DIR)/tests/test_%.o)
 ASAN_UNIT_TEST_OBJECTS := $(UNIT_TESTS:%=$(ASAN_DIR)/tests/test_%.o)
 DEBUG_UNIT_TESTS := $(UNIT_TESTS:%=$(DEBUG_DIR)/test_%)
@@ -27,11 +28,15 @@ DEPENDENCIES := $(RELEASE_OBJECTS:.o=.d) $(DEBUG_OBJECTS:.o=.d) \
 	$(ASAN_OBJECTS:.o=.d) $(DEBUG_UNIT_TEST_OBJECTS:.o=.d) \
 	$(ASAN_UNIT_TEST_OBJECTS:.o=.d)
 
-.PHONY: all release debug asan test test-unit test-cli test-cell-list \
+.PHONY: all release debug asan test test-unit test-cli test-cli-unit test-cell-list \
 	test-foundation test-initialization test-reference test-validation \
 	asan-test benchmark benchmark-smoke clean
 
 .SECONDARY: $(DEBUG_UNIT_TEST_OBJECTS) $(ASAN_UNIT_TEST_OBJECTS)
+
+$(DEBUG_DIR)/test_cli: $(DEBUG_DIR)/src/dense_random/foundation.o
+
+$(ASAN_DIR)/test_cli: $(ASAN_DIR)/src/dense_random/foundation.o
 
 $(DEBUG_DIR)/test_initialization: $(DEBUG_DIR)/src/dense_random/cell_list.o \
 	$(DEBUG_DIR)/src/dense_random/foundation.o \
@@ -102,6 +107,9 @@ test-unit: $(DEBUG_UNIT_TESTS)
 
 test-cell-list: $(DEBUG_DIR)/test_cell_list
 	$(DEBUG_DIR)/test_cell_list
+
+test-cli-unit: $(DEBUG_DIR)/test_cli
+	$(DEBUG_DIR)/test_cli
 
 test-foundation: $(DEBUG_DIR)/test_foundation
 	$(DEBUG_DIR)/test_foundation
