@@ -126,9 +126,12 @@ refreshes, rebuilds, dropped entries, peak queue size, and the final queue size.
 distance evaluations.
 
 The test suite locks the seed-42 `mt19937_64` stream and explicit
-integer-to-double conversion with known answers. It also checks complete state,
-oracle, and counter equality for OpenMP team sizes 1, 2, 3, 4, and the runtime
-default under multiple binding/dynamic/schedule environments.
+integer-to-double conversion with known answers. Dedicated initializer tests
+lock lattice-MC and RSA coordinates, work counters, RNG continuation, repeat
+determinism, zero-sweep behavior, independent no-overlap validation, and
+failure paths. The suite also checks complete state, oracle, and counter
+equality for OpenMP team sizes 1, 2, 3, 4, and the runtime default under
+multiple binding/dynamic/schedule environments.
 
 The default initializer places disks on a deterministic near-square
 non-overlapping lattice and applies seeded hard-disk Monte Carlo sweeps in a
