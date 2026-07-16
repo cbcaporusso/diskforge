@@ -131,7 +131,7 @@ class PeriodicCellList {
   public:
     PeriodicCellList(double box, double interaction_cutoff, std::size_t particle_count)
         : box_(box),
-          cells_per_axis_(std::max(1, static_cast<int>(std::floor(box / interaction_cutoff)))),
+          cells_per_axis_(compute_cells_per_axis(box, interaction_cutoff)),
           cell_size_(box / static_cast<double>(cells_per_axis_)),
           members_(static_cast<std::size_t>(cells_per_axis_) *
                    static_cast<std::size_t>(cells_per_axis_)),
@@ -139,9 +139,6 @@ class PeriodicCellList {
           neighbor_cell_counts_(members_.size(), 0),
           particle_cell_(particle_count, -1),
           particle_slot_(particle_count, 0) {
-        if (!(box > 0.0) || !(interaction_cutoff > 0.0)) {
-            throw std::invalid_argument("box and interaction cutoff must be positive");
-        }
         if (cell_size_ < interaction_cutoff) {
             throw std::logic_error("cell size is smaller than the interaction cutoff");
         }
@@ -249,6 +246,14 @@ class PeriodicCellList {
     }
 
     bool validate(const std::vector<Point>& points) const {
+        if (points.size() != particle_cell_.size()) {
+            return false;
+        }
+        for (const Point& point : points) {
+            if (!point_is_in_box(point)) {
+                return false;
+            }
+        }
         std::vector<unsigned char> seen(points.size(), 0);
         for (std::size_t cell = 0; cell < members_.size(); ++cell) {
             const auto& occupants = members_[cell];
@@ -266,8 +271,7 @@ class PeriodicCellList {
             }
         }
         for (std::size_t index = 0; index < seen.size(); ++index) {
-            const bool listed = particle_cell_[index] >= 0;
-            if (listed != (seen[index] != 0)) {
+            if (particle_cell_[index] < 0 || seen[index] == 0) {
                 return false;
             }
         }
@@ -275,6 +279,25 @@ class PeriodicCellList {
     }
 
   private:
+    static int compute_cells_per_axis(double box, double interaction_cutoff) {
+        if (!(box > 0.0) || !std::isfinite(box) || !(interaction_cutoff > 0.0) ||
+            !std::isfinite(interaction_cutoff)) {
+            throw std::invalid_argument(
+                "box and interaction cutoff must be finite and positive");
+        }
+        const double cells = std::floor(box / interaction_cutoff);
+        if (!std::isfinite(cells) ||
+            cells > static_cast<double>(std::numeric_limits<int>::max())) {
+            throw std::invalid_argument("cell count exceeds the supported integer range");
+        }
+        return std::max(1, static_cast<int>(cells));
+    }
+
+    bool point_is_in_box(const Point& point) const {
+        return std::isfinite(point.x) && std::isfinite(point.y) && point.x >= 0.0 &&
+               point.x < box_ && point.y >= 0.0 && point.y < box_;
+    }
+
     template <typename Visitor>
     bool for_each_stencil_neighbor_until(int center, Visitor&& visitor) const {
         const std::size_t center_index = static_cast<std::size_t>(center);
@@ -293,6 +316,10 @@ class PeriodicCellList {
     }
 
     int cell_for(const Point& point) const {
+        if (!point_is_in_box(point)) {
+            throw std::invalid_argument(
+                "cell-list coordinate must be finite and inside [0, box)");
+        }
         int x = static_cast<int>(point.x / cell_size_);
         int y = static_cast<int>(point.y / cell_size_);
         x = std::clamp(x, 0, cells_per_axis_ - 1);
@@ -1956,6 +1983,21 @@ int self_test() {
         non_finite_oracle_rejected = true;
     }
     require(non_finite_oracle_rejected, "oracle accepted a non-finite coordinate");
+
+    PeriodicCellList incomplete_cells(4.0, 1.0, 2);
+    const std::vector<Point> incomplete_points{{0.5, 0.5}, {2.5, 2.5}};
+    incomplete_cells.add(0, incomplete_points[0]);
+    require(!incomplete_cells.validate(incomplete_points),
+            "cell-list validation accepted a missing particle");
+    bool invalid_cell_coordinate_rejected = false;
+    try {
+        incomplete_cells.add(
+            1, {std::numeric_limits<double>::quiet_NaN(), 2.5});
+    } catch (const std::invalid_argument&) {
+        invalid_cell_coordinate_rejected = true;
+    }
+    require(invalid_cell_coordinate_rejected,
+            "cell list accepted a non-finite coordinate");
 
     Parameters periodic_parameters = parameters;
     periodic_parameters.particle_count = 2;
