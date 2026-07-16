@@ -113,8 +113,11 @@ in ascending order reproduces the scan representative list. The unchanged
 serial relaxation then produces the same state, and local rescheduling restores
 the invariant.
 
-Debug mode should compare the calendar representative bitset with a full scan
-before every move. Stress cases include periodic edges/corners, exact tangency
-and adjacent `nextafter` values, dirty particles that remain in their original
+Small debug runs and self-tests compare the calendar representative bitset with
+a direct O(N²) pair scan before every move and require no overlap after
+relaxation. The reference scan implements periodic distance and
+`sqrt(d2) < 2*r` locally; it does not reuse the linked cells or optimized
+predicate. Stress cases include periodic edges/corners, exact tangency and
+adjacent `nextafter` values, dirty particles that remain in their original
 cell, repeated moves of one particle in a step, and deliberately frequent
 calendar rebuilds.

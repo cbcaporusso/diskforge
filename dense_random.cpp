@@ -21,6 +21,7 @@
 #include "dense_random/app.hpp"
 #include "dense_random/cell_list.hpp"
 #include "dense_random/foundation.hpp"
+#include "dense_random/reference_overlap.hpp"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -609,6 +610,23 @@ std::uint64_t checksum(const std::vector<Point>& points, double radius, double b
     return hash;
 }
 
+enum class StepVerification {
+    none,
+    discovery,
+    discovery_and_clear,
+};
+
+struct RunControls {
+    StepVerification verification = StepVerification::none;
+    bool force_event_rebuilds = false;
+};
+
+struct VerificationStats {
+    std::uint64_t discovery_scans = 0;
+    std::uint64_t post_relaxation_scans = 0;
+    std::uint64_t pairs_checked = 0;
+};
+
 struct RunResult {
     Engine engine = Engine::scan_fast;
     std::vector<Point> points;
@@ -622,6 +640,7 @@ struct RunResult {
     int threads_used = 1;
     Counters counters;
     OracleResult oracle;
+    VerificationStats verification;
     std::uint64_t state_checksum = 0;
 };
 
@@ -690,11 +709,7 @@ class EventCalendar {
     void discover_representatives(const SimulationState& state,
                                   std::size_t step,
                                   Workspace& workspace,
-                                  Counters& counters,
-                                  bool verify_with_scan) {
-#ifndef NDEBUG
-        verify_with_scan = true;
-#endif
+                                  Counters& counters) {
         if (step == 0 || step >= events_at_step_.size()) {
             throw std::out_of_range("event calendar step is out of range");
         }
@@ -746,10 +761,6 @@ class EventCalendar {
         }
         counters.representatives += workspace.representatives.size();
         counters.event_queued_end = queued_events_;
-
-        if (verify_with_scan) {
-            verify_representatives_with_scan(state, workspace.representatives, step);
-        }
     }
 
     void finish_step(SimulationState& state,
@@ -900,24 +911,6 @@ class EventCalendar {
         valid_since_rebuild_ = 0;
     }
 
-    static void verify_representatives_with_scan(const SimulationState& state,
-                                                 const std::vector<int>& representatives,
-                                                 std::size_t step) {
-        std::vector<int> expected;
-        expected.reserve(representatives.size());
-        for (std::size_t particle = 0; particle < state.points.size(); ++particle) {
-            std::uint64_t ignored_checks = 0;
-            if (has_strict_overlap(state.points, state.cells, static_cast<int>(particle),
-                                   state.radius, state.box, ignored_checks)) {
-                expected.push_back(static_cast<int>(particle));
-            }
-        }
-        if (expected != representatives) {
-            throw std::logic_error("event/full-scan representative mismatch at step " +
-                                   std::to_string(step));
-        }
-    }
-
     std::vector<double> radii_;
     std::vector<double> diameters_;
     std::vector<std::vector<PairEvent>> events_at_step_;
@@ -929,16 +922,55 @@ class EventCalendar {
     std::uint64_t valid_since_rebuild_ = 0;
 };
 
+void verify_discovery_with_reference(const SimulationState& state,
+                                     const std::vector<int>& representatives,
+                                     std::size_t step,
+                                     Engine engine,
+                                     VerificationStats& stats) {
+    const ReferenceOverlapScan reference =
+        scan_overlaps_reference(state.points, state.radius, state.box);
+    ++stats.discovery_scans;
+    stats.pairs_checked += reference.pairs_checked;
+    if (reference.representatives != representatives) {
+        throw std::logic_error(
+            std::string(engine_name(engine)) +
+            "/independent-reference representative mismatch at compression step " +
+            std::to_string(step));
+    }
+}
+
+void verify_clear_with_reference(const SimulationState& state,
+                                 std::size_t step,
+                                 Engine engine,
+                                 VerificationStats& stats) {
+    const ReferenceOverlapScan reference =
+        scan_overlaps_reference(state.points, state.radius, state.box);
+    ++stats.post_relaxation_scans;
+    stats.pairs_checked += reference.pairs_checked;
+    if (reference.overlapping_pairs != 0) {
+        throw std::logic_error(
+            std::string(engine_name(engine)) +
+            "/independent-reference found overlaps after relaxation at compression step " +
+            std::to_string(step));
+    }
+}
+
 RunResult run_engine(const InitialConfiguration& initial,
                      const Parameters& parameters,
                      Engine engine,
-                     bool verify_event_representatives = false,
-                     bool force_event_rebuilds = false) {
+                     RunControls controls = {}) {
     const auto start = Clock::now();
     SimulationState state(initial, parameters.final_radius);
     ReproducibleRng rng = initial.rng_after_initialization;
     Workspace workspace(state.points.size());
     Counters counters;
+    VerificationStats verification_stats;
+    StepVerification verification = controls.verification;
+#ifndef NDEBUG
+    if (verification == StepVerification::none && state.points.size() <= 128U) {
+        verification = StepVerification::discovery_and_clear;
+    }
+#endif
     const double setup_seconds =
         std::chrono::duration<double>(Clock::now() - start).count();
     int threads_used = 1;
@@ -956,18 +988,25 @@ RunResult run_engine(const InitialConfiguration& initial,
             ++counters.compression_steps;
 
             const auto discovery_start = Clock::now();
-            calendar.discover_representatives(state, step, workspace, counters,
-                                              verify_event_representatives);
+            calendar.discover_representatives(state, step, workspace, counters);
             discovery_seconds +=
                 std::chrono::duration<double>(Clock::now() - discovery_start).count();
+            if (verification != StepVerification::none) [[unlikely]] {
+                verify_discovery_with_reference(
+                    state, workspace.representatives, step, engine, verification_stats);
+            }
 
             const auto relaxation_start = Clock::now();
             relax_representatives(state, workspace, rng, parameters, engine, counters);
             relaxation_seconds +=
                 std::chrono::duration<double>(Clock::now() - relaxation_start).count();
+            if (verification == StepVerification::discovery_and_clear) [[unlikely]] {
+                verify_clear_with_reference(state, step, engine, verification_stats);
+            }
 
             const auto refresh_start = Clock::now();
-            calendar.finish_step(state, step, workspace, counters, force_event_rebuilds);
+            calendar.finish_step(
+                state, step, workspace, counters, controls.force_event_rebuilds);
             scheduler_seconds +=
                 std::chrono::duration<double>(Clock::now() - refresh_start).count();
 
@@ -1002,6 +1041,12 @@ RunResult run_engine(const InitialConfiguration& initial,
             }
             discovery_seconds +=
                 std::chrono::duration<double>(Clock::now() - discovery_start).count();
+            if (verification != StepVerification::none) [[unlikely]] {
+                verify_discovery_with_reference(
+                    state, workspace.representatives,
+                    static_cast<std::size_t>(counters.compression_steps), engine,
+                    verification_stats);
+            }
 
             const auto relaxation_start = Clock::now();
             relax_representatives(state, workspace, rng, parameters, engine, counters);
@@ -1014,6 +1059,11 @@ RunResult run_engine(const InitialConfiguration& initial,
             }
             relaxation_seconds +=
                 std::chrono::duration<double>(Clock::now() - relaxation_start).count();
+            if (verification == StepVerification::discovery_and_clear) [[unlikely]] {
+                verify_clear_with_reference(
+                    state, static_cast<std::size_t>(counters.compression_steps), engine,
+                    verification_stats);
+            }
 
 #ifndef NDEBUG
             if (!state.cells.validate(state.points)) {
@@ -1035,6 +1085,7 @@ RunResult run_engine(const InitialConfiguration& initial,
     result.box = state.box;
     result.threads_used = threads_used;
     result.counters = counters;
+    result.verification = verification_stats;
     if (!parameters.skip_oracle) {
         result.oracle = final_oracle(result.points, result.radius, result.box);
     }
@@ -1447,14 +1498,41 @@ int self_test() {
         final_oracle(initial.points, initial.radius, initial.box);
     require(initial_oracle.overlapping_pairs == 0, "lattice-MC initializer has overlaps");
 
-    const RunResult legacy = run_engine(initial, parameters, Engine::scan_legacy);
-    const RunResult fast = run_engine(initial, parameters, Engine::scan_fast);
-    const RunResult omp = run_engine(initial, parameters, Engine::scan_omp);
+    const RunControls verified_steps{StepVerification::discovery_and_clear, false};
+    const RunControls verified_rebuilds{StepVerification::discovery_and_clear, true};
+    const RunResult legacy =
+        run_engine(initial, parameters, Engine::scan_legacy, verified_steps);
+    const RunResult fast =
+        run_engine(initial, parameters, Engine::scan_fast, verified_steps);
+    const RunResult omp =
+        run_engine(initial, parameters, Engine::scan_omp, verified_steps);
     const RunResult event =
-        run_engine(initial, parameters, Engine::event, true, false);
+        run_engine(initial, parameters, Engine::event, verified_steps);
     const RunResult event_rebuild =
-        run_engine(initial, parameters, Engine::event, true, true);
+        run_engine(initial, parameters, Engine::event, verified_rebuilds);
     const RunResult fast_repeat = run_engine(initial, parameters, Engine::scan_fast);
+
+    const auto require_complete_step_verification =
+        [&](const RunResult& result, std::string_view label) {
+            const std::uint64_t pairs_per_scan =
+                static_cast<std::uint64_t>(result.points.size()) *
+                static_cast<std::uint64_t>(result.points.size() - 1U) / 2U;
+            require(result.verification.discovery_scans ==
+                        result.counters.compression_steps &&
+                        result.verification.post_relaxation_scans ==
+                            result.counters.compression_steps,
+                    std::string(label) +
+                        " did not run both independent scans at every compression step");
+            require(result.verification.pairs_checked ==
+                        2U * result.counters.compression_steps * pairs_per_scan,
+                    std::string(label) +
+                        " independent verification pair accounting differs");
+        };
+    require_complete_step_verification(legacy, "legacy");
+    require_complete_step_verification(fast, "fast");
+    require_complete_step_verification(omp, "OpenMP");
+    require_complete_step_verification(event, "event");
+    require_complete_step_verification(event_rebuild, "rebuilding event");
 
     require(legacy.oracle.overlapping_pairs == 0, "legacy final oracle found an overlap");
     require(fast.oracle.overlapping_pairs == 0, "fast final oracle found an overlap");
@@ -1594,9 +1672,11 @@ int self_test() {
     const InitialConfiguration edge_initial(
         {{0.10, 5.0}, {9.15, 5.0}}, periodic_rng, 10.0, 0.45, periodic_stats);
     const RunResult edge_fast =
-        run_engine(edge_initial, periodic_parameters, Engine::scan_fast);
+        run_engine(edge_initial, periodic_parameters, Engine::scan_fast,
+                   verified_steps);
     const RunResult edge_event =
-        run_engine(edge_initial, periodic_parameters, Engine::event, true, true);
+        run_engine(edge_initial, periodic_parameters, Engine::event,
+                   verified_rebuilds);
     require(positions_bitwise_equal(edge_fast, edge_event),
             "periodic-edge event trajectory differs from scan-fast");
 
@@ -1604,9 +1684,11 @@ int self_test() {
     const InitialConfiguration corner_initial(
         {{0.10, 0.10}, {9.40, 9.40}}, corner_rng, 10.0, 0.45, periodic_stats);
     const RunResult corner_fast =
-        run_engine(corner_initial, periodic_parameters, Engine::scan_fast);
+        run_engine(corner_initial, periodic_parameters, Engine::scan_fast,
+                   verified_steps);
     const RunResult corner_event =
-        run_engine(corner_initial, periodic_parameters, Engine::event, true, true);
+        run_engine(corner_initial, periodic_parameters, Engine::event,
+                   verified_rebuilds);
     require(positions_bitwise_equal(corner_fast, corner_event),
             "periodic-corner event trajectory differs from scan-fast");
 

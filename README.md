@@ -145,8 +145,10 @@ the 3x3 search complete.
 The unavailable historical `Cells_2D_PBC` implementation prevents a claim of
 bit-for-bit compatibility with its internal list ordering. Swap-delete ordering
 is a deterministic, source-shaped reconstruction; equivalence claims in this
-round are between the four engines operating on that shared ordering. Debug and
-self-test event runs compare the due representative set with an independent
-full scan before every relaxation step; self-test also forces frequent calendar
-rebuilds and covers strict tangency, adjacent `nextafter` values, and periodic
-edge/corner pairs.
+round are between the four engines operating on that shared ordering. Self-tests
+compare every engine's representatives with a structurally independent O(N²)
+pair scan before each relaxation step and require zero overlaps afterward.
+That scanner does not call the cell list, optimized contact helper, event
+calendar, or final oracle. Debug runs enable the same checks automatically for
+`N <= 128`; self-test also forces frequent calendar rebuilds and covers strict
+tangency, adjacent `nextafter` values, and periodic edge/corner pairs.

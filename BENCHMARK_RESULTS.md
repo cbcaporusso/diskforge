@@ -86,8 +86,9 @@ Additional verification:
   oracle, checksum `0x706d9db1c8213c8b`;
 - forced event-calendar rebuilds, periodic edges/corners, strict tangency, and
   adjacent `nextafter` cases are covered;
-- debug event runs compare the due representative set with a full scan before
-  relaxation.
+- small debug and self-test runs compare every engine's due representative set
+  with a cell-list-independent O(N²) scan before relaxation and require zero
+  overlaps afterward.
 
 ## Why it is faster
 
