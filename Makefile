@@ -7,19 +7,26 @@ DEBUG_FLAGS := -O0 -g3 -D_GLIBCXX_ASSERTIONS
 ASAN_FLAGS := -O1 -g3 -fsanitize=address,undefined -fno-omit-frame-pointer \
 	-fno-sanitize-recover=all
 INCLUDE_FLAGS := -Isrc
-# Release LTO code layout is sensitive to object order. Keep dependency-leaf
-# objects first; this order is benchmarked after each numerical extraction.
-SOURCES := src/dense_random/foundation.cpp src/main.cpp dense_random.cpp
+# Release LTO code layout is sensitive to object order. This order is
+# intentional and is benchmarked after each numerical extraction.
+SOURCES := src/dense_random/cell_list.cpp src/main.cpp dense_random.cpp \
+	src/dense_random/foundation.cpp
 RELEASE_DIR := build/release
 DEBUG_DIR := build/debug
 ASAN_DIR := build/asan
 RELEASE_OBJECTS := $(addprefix $(RELEASE_DIR)/,$(SOURCES:.cpp=.o))
 DEBUG_OBJECTS := $(addprefix $(DEBUG_DIR)/,$(SOURCES:.cpp=.o))
 ASAN_OBJECTS := $(addprefix $(ASAN_DIR)/,$(SOURCES:.cpp=.o))
+DEBUG_CELL_LIST_TEST_OBJECT := $(DEBUG_DIR)/tests/test_cell_list.o
+ASAN_CELL_LIST_TEST_OBJECT := $(ASAN_DIR)/tests/test_cell_list.o
+DEBUG_CELL_LIST_TEST := $(DEBUG_DIR)/test_cell_list
+ASAN_CELL_LIST_TEST := $(ASAN_DIR)/test_cell_list
 DEPENDENCIES := $(RELEASE_OBJECTS:.o=.d) $(DEBUG_OBJECTS:.o=.d) \
-	$(ASAN_OBJECTS:.o=.d)
+	$(ASAN_OBJECTS:.o=.d) $(DEBUG_CELL_LIST_TEST_OBJECT:.o=.d) \
+	$(ASAN_CELL_LIST_TEST_OBJECT:.o=.d)
 
-.PHONY: all release debug asan test test-cli asan-test benchmark benchmark-smoke clean
+.PHONY: all release debug asan test test-cli test-cell-list asan-test benchmark \
+	benchmark-smoke clean
 
 BENCHMARK_SEEDS ?= 1:31
 BENCHMARK_REPEATS ?= 3
@@ -60,17 +67,34 @@ $(ASAN_DIR)/%.o: %.cpp Makefile
 	$(CXX) $(COMMON_FLAGS) $(ASAN_FLAGS) $(INCLUDE_FLAGS) $(CPPFLAGS) \
 		$(CXXFLAGS) -MMD -MP -c $< -o $@
 
+$(DEBUG_CELL_LIST_TEST): $(DEBUG_CELL_LIST_TEST_OBJECT) \
+		$(DEBUG_DIR)/src/dense_random/cell_list.o Makefile
+	$(CXX) $(COMMON_FLAGS) $(DEBUG_FLAGS) $(CXXFLAGS) \
+		$(DEBUG_CELL_LIST_TEST_OBJECT) $(DEBUG_DIR)/src/dense_random/cell_list.o \
+		-o $@ $(LDFLAGS)
+
+$(ASAN_CELL_LIST_TEST): $(ASAN_CELL_LIST_TEST_OBJECT) \
+		$(ASAN_DIR)/src/dense_random/cell_list.o Makefile
+	$(CXX) $(COMMON_FLAGS) $(ASAN_FLAGS) $(CXXFLAGS) \
+		$(ASAN_CELL_LIST_TEST_OBJECT) $(ASAN_DIR)/src/dense_random/cell_list.o \
+		-o $@ $(LDFLAGS)
+
 test: dense_random dense_random_debug
 	./dense_random self-test
 	OMP_NUM_THREADS=4 ./dense_random_debug self-test
+	$(MAKE) test-cell-list
 	$(MAKE) test-cli
 	./scripts/benchmark.py --self-test
+
+test-cell-list: $(DEBUG_CELL_LIST_TEST)
+	$(DEBUG_CELL_LIST_TEST)
 
 test-cli: dense_random
 	python3 tests/test_cli.py
 
-asan-test: dense_random_asan
+asan-test: dense_random_asan $(ASAN_CELL_LIST_TEST)
 	OMP_NUM_THREADS=2 ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 ./dense_random_asan self-test
+	ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 $(ASAN_CELL_LIST_TEST)
 
 benchmark: dense_random
 	mkdir -p $(BENCHMARK_RESULTS_DIR)
