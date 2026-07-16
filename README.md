@@ -1,0 +1,143 @@
+# dense_random: reproducible CPU round
+
+`dense_random.cpp` is a self-contained C++20 reconstruction of the original
+periodic hard-disk compression program. The untouched source is archived as
+`dense_random_legacy.cpp` (SHA-256
+`1f6b8fba7f65a2a2f7e442c77736306e4dd886b862da3c8ca96357e53e86704e`);
+it still refers to the unavailable historical headers and is not part of the
+build.
+
+Measured results and confidence intervals are in
+[`BENCHMARK_RESULTS.md`](BENCHMARK_RESULTS.md); the predeclared methodology is
+in [`BENCHMARK_PLAN.md`](BENCHMARK_PLAN.md).
+
+## Build and verify
+
+```bash
+make release          # -O3 -march=native -flto, OpenMP
+make debug            # assertions and symbols
+make asan             # AddressSanitizer + UndefinedBehaviorSanitizer
+make test
+make asan-test
+```
+
+All variants disable floating-point contraction so native FMA selection cannot
+change the seeded trajectory between release and diagnostic builds. The managed
+execution environment rejects LeakSanitizer under ptrace, so `asan-test`
+disables leak scanning only; AddressSanitizer and UndefinedBehaviorSanitizer
+remain active.
+
+The default engine is the exact event calendar and the default seed is the
+fixed, verified-completing seed `42`. Every run prints parseable `INIT`,
+`RESULT`, and `COUNTERS` records. The final checksum covers the ordered
+coordinates, radius, and box. Every completed engine is checked independently
+with an O(N^2), long-double, no-cell-list oracle.
+
+Add `--json` for one JSON line per engine. Its `timing_seconds` object separates
+`initialization`, `compression`, per-engine state/cell `engine_setup`, overlap
+`discovery`, serial `relaxation`, event `scheduler`, `production`
+(`initialization + compression`), `validation`, and `total`. Compression starts
+before the engine cell list and cached stencils are constructed. Use
+`--skip-oracle` for large timing sweeps; the default still runs both
+independent O(N^2) oracles, while a skipped JSON run emits `"valid": null` and
+`"oracle": null`.
+
+## Run and compare
+
+```bash
+./dense_random run --engine scan-fast --seed 42 --particles 4096
+./dense_random run --engine event --seed 42 --particles 4096 --skip-oracle --json
+
+./dense_random run --engine all --seed 42 --particles 256 \
+  --pf-in 0.35 --pf-end 0.45 --compression-a 250 \
+  --epsilon-floor 0.001 --threads 6
+
+make benchmark-smoke
+make benchmark             # 30 seeds x 3 paired repeats; writes results/
+```
+
+`--engine all` initializes once, clones the same post-initialization RNG state,
+then runs all four engines and reports baseline-relative speedups plus
+exact/max-coordinate agreement.
+Use `--output configuration.txt` to write coordinates (engine suffixes are
+added for an `all` run). See `./dense_random --help` for all controls.
+
+The primary `make benchmark` target uses `scripts/benchmark.py`, pins the six
+physical cores, randomizes adjacent baseline/candidate order, retains timeouts
+and nonzero exits, checksum-gates exact pairs, and reports clustered-bootstrap
+confidence intervals for compression, accounted total, and observed process
+wall time. Override `BENCHMARK_SEEDS`, `BENCHMARK_REPEATS`, or
+`BENCHMARK_RESULTS_DIR` from `make` when needed. The harness exits nonzero when
+any run fails even though it still writes both reports; this is intentional so
+the stochastic relocation cap cannot disappear from a speedup summary.
+
+For custom experiments:
+
+```bash
+./scripts/benchmark.py \
+  --engine scan-legacy --engine scan-fast --engine scan-omp --engine event \
+  --baseline scan-legacy --seeds 1:31 --repeats 3 --n 4096 --threads 6 \
+  --affinity 0-5 --env OMP_PROC_BIND=close --env OMP_PLACES=cores \
+  --timeout 600 \
+  --command-template '{program} run --engine {engine} --n {n} --seed {seed} --threads {threads} --json --no-output --skip-oracle' \
+  --overlaps-key '' --valid-key '' \
+  --json-out results/primary_4096.json \
+  --markdown-out results/primary_4096.md
+```
+
+The engines are:
+
+- `scan-legacy`: ascending full-particle overlap scans, `sqrt` distance tests,
+  temporary neighbor vectors, per-particle radius writes, and full anchor
+  copies.
+- `scan-fast`: the same serial ordering and RNG stream, but squared-distance
+  early exits, reusable buffers, one scalar radius, dirty-only anchor updates,
+  and precomputed unique 3x3 cell stencils. During relocation it removes a
+  particle once, tests rejected candidate coordinates while the particle is
+  absent, and inserts only the accepted candidate; the final cell ordering and
+  seeded trajectory remain bitwise identical to `scan-legacy`.
+- `scan-omp`: `scan-fast` with only the read-only overlap-discovery scan
+  parallelized. Flags are compacted serially in particle-index order, so thread
+  count does not change relaxation order or the checksum. Small systems can be
+  slower because of OpenMP overhead. On the Ryzen 5 9600X use `--threads 6`;
+  letting libgomp use all 12 SMT threads is much slower because this workload
+  creates a team at every radius step.
+- `event`: replaces every-radius full-particle discovery scans with a
+  precomputed discrete-radius bucket calendar. Unordered pair events carry
+  endpoint generations; each due bucket is consumed before any move, its
+  endpoints are compacted in ascending particle order, and the unchanged
+  `scan-fast` serial relaxation follows. Dirty particles invalidate old events
+  and trigger local read-only rescheduling; deterministic queue/staleness
+  thresholds rebuild only the calendar, never the linked-cell grid.
+
+`COUNTERS` and JSON split `distance_checks` into `discovery_distance_checks`,
+`relaxation_distance_checks`, and `scheduler_distance_checks`. Event runs also
+report candidate/scheduled/valid/stale events, dirty generation bumps, local
+refreshes, rebuilds, dropped entries, peak queue size, and the final queue size.
+
+The default initializer places disks on a deterministic near-square
+non-overlapping lattice and applies seeded hard-disk Monte Carlo sweeps in a
+seeded shuffled visit order. `--init rsa` enables true random sequential
+adsorption; near its jamming density it can exhaust `--rsa-attempts`, so
+lattice-MC is the robust default.
+
+## Reconstructed semantics
+
+At each radius increment, an “overlapping representative” is every particle
+that overlaps at least one other particle, collected in ascending index order.
+For each representative, its current periodic 3x3 cell neighborhood is frozen;
+the list includes the representative itself. Every listed particle is forced
+to take at least one random displacement, sampled in the same square
+`[-2r, 2r]^2` as the source, and retries are always centered on that particle's
+position at the end of the previous compression step. A swap-with-last cell
+layout makes removal O(1); cell width is at least the final diameter, making
+the 3x3 search complete.
+
+The unavailable historical `Cells_2D_PBC` implementation prevents a claim of
+bit-for-bit compatibility with its internal list ordering. Swap-delete ordering
+is a deterministic, source-shaped reconstruction; equivalence claims in this
+round are between the four engines operating on that shared ordering. Debug and
+self-test event runs compare the due representative set with an independent
+full scan before every relaxation step; self-test also forces frequent calendar
+rebuilds and covers strict tangency, adjacent `nextafter` values, and periodic
+edge/corner pairs.

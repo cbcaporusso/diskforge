@@ -1,0 +1,28 @@
+# Build products
+/dense_random
+/dense_random_debug
+/dense_random_asan
+/dense_random_first_build
+/build/
+*.o
+*.d
+
+# Generated benchmark and simulation output
+/results/
+EQ_N*.txt
+*.lmp
+
+# Profiling and coverage data
+*.gcda
+*.gcno
+*.profdata
+*.profraw
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Editor and OS files
+.*.swp
+*~
+.DS_Store
