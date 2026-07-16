@@ -12,10 +12,10 @@ Results must be reported separately:
    including the original behavior that every particle in each overlapping
    representative's 3x3-cell neighborhood is relocated at least once.
 2. **Exact CPU optimizations**: same radius schedule, representative order,
-   neighbor order, random-number stream, and accepted trajectory, apart from
-   explicitly tested floating-point boundary behavior. Candidate changes include
-   allocation reuse, early exit, squared distances, scalar radius storage,
-   dirty-only anchor updates, and read-only parallel overlap discovery.
+   neighbor order, floating-point contact predicate, random-number stream, and
+   accepted trajectory. Candidate changes include allocation reuse, guarded
+   squared-distance rejection, scalar radius storage, dirty-only anchor updates,
+   and read-only parallel overlap discovery.
 3. **Event-driven exact scheduler**: replaces empty full-system scans with
    versioned pair events on the same discrete radius schedule. Relaxation remains
    serial and source-ordered.
@@ -44,9 +44,10 @@ Every performance candidate must pass:
   relaxation;
 - no output-file collisions between seeds or concurrent runs.
 
-Near-contact tests include exact tangency plus the adjacent `nextafter` values.
-Any squared-distance or compiler variant that differs there is documented rather
-than silently classified as bit-exact.
+Near-contact tests include exact tangency, adjacent `nextafter` values,
+subnormal products, and squared-threshold overflow. A squared-distance test is
+used only to reject `d2 > (2*r)^2`; all remaining cases evaluate the source
+predicate `sqrt(d2) < 2*r`.
 
 ## Workloads
 

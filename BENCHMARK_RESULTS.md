@@ -1,6 +1,6 @@
 # Dense-random optimization results
 
-Results collected on 2026-07-16 with the final release binary:
+Results collected on 2026-07-16 with the benchmark-snapshot release binary:
 
 - CPU: AMD Ryzen 5 9600X, 6 physical cores / 12 threads
 - compiler: GCC 13.3, `-O3 -march=native -flto -ffp-contract=off`
@@ -16,6 +16,14 @@ Results collected on 2026-07-16 with the final release binary:
 The comparison baseline is the self-contained `scan-legacy` reconstruction, not
 the unbuildable archived source. The historical headers and implementations were
 not supplied, so no result is labeled as a timing of the original executable.
+
+A subsequent numerical audit replaced bare squared-contact tests with a
+legacy-equivalent guarded predicate and made the event calendar search
+`sqrt(d2)` against diameters. All established checksums and output bytes were
+unchanged. A five-seed, three-repeat `N=4096` diagnostic found no measurable
+regression: pre/post geometric-mean compression ratios were 1.008 for
+`scan-fast` and 1.008 for `event` (ratios above one favor the corrected build).
+These short unpinned diagnostics do not replace the primary benchmark below.
 
 ## Primary paired result
 
@@ -103,7 +111,9 @@ and the final queue was empty.
 
 The largest exact changes were:
 
-1. compare squared distances and reuse/precompute cell-neighbor stencils;
+1. reject clearly separated pairs with squared distances, confirm the source
+   `sqrt(d2) < 2*r` predicate near contact, and reuse/precompute cell-neighbor
+   stencils;
 2. remove a particle once, query rejected candidate coordinates directly, and
    insert only the accepted coordinate;
 3. store the monodisperse radius once and update only dirty anchors;

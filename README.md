@@ -90,12 +90,15 @@ The engines are:
 - `scan-legacy`: ascending full-particle overlap scans, `sqrt` distance tests,
   temporary neighbor vectors, per-particle radius writes, and full anchor
   copies.
-- `scan-fast`: the same serial ordering and RNG stream, but squared-distance
-  early exits, reusable buffers, one scalar radius, dirty-only anchor updates,
-  and precomputed unique 3x3 cell stencils. During relocation it removes a
-  particle once, tests rejected candidate coordinates while the particle is
-  absent, and inserts only the accepted candidate; the final cell ordering and
-  seeded trajectory remain bitwise identical to `scan-legacy`.
+- `scan-fast`: the same serial ordering and RNG stream, with squared-distance
+  rejection guards, reusable buffers, one scalar radius, dirty-only anchor
+  updates, and precomputed unique 3x3 cell stencils. At and inside the rounded
+  squared-contact threshold it confirms `sqrt(d2) < 2*r`, preserving the
+  source predicate even for tangencies and subnormal products. During
+  relocation it removes a particle once, tests rejected candidate coordinates
+  while the particle is absent, and inserts only the accepted candidate; the
+  final cell ordering and seeded trajectory remain bitwise identical to
+  `scan-legacy`.
 - `scan-omp`: `scan-fast` with only the read-only overlap-discovery scan
   parallelized. Flags are compacted serially in particle-index order, so thread
   count does not change relaxation order or the checksum. Small systems can be
@@ -114,6 +117,8 @@ The engines are:
 `relaxation_distance_checks`, and `scheduler_distance_checks`. Event runs also
 report candidate/scheduled/valid/stale events, dirty generation bumps, local
 refreshes, rebuilds, dropped entries, peak queue size, and the final queue size.
+`sqrt_calls` includes guarded contact confirmations and event-scheduler
+distance evaluations.
 
 The default initializer places disks on a deterministic near-square
 non-overlapping lattice and applies seeded hard-disk Monte Carlo sweeps in a

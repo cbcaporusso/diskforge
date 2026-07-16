@@ -18,9 +18,11 @@ r[k + 1] = min(r[k] + 1/(5000*r[k]) - 1/(5000*r_end) + 5e-6,
                r_end);
 ```
 
-For a fixed pair distance `d`, search `diameter[k] = 2*r[k]` with
-`upper_bound`. The strict upper bound is required because exact tangency does
-not satisfy the source's strict overlap predicate.
+For a fixed pair, evaluate `d = sqrt(d2)` exactly as in the source predicate,
+then search `diameter[k] = 2*r[k]` with `upper_bound`. Searching squared
+diameters is not equivalent at floating-point contact boundaries. The strict
+upper bound is required because exact tangency does not satisfy the source's
+strict overlap predicate.
 
 The fixed step universe favors a bucket calendar over a heap:
 

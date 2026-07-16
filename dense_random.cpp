@@ -519,22 +519,41 @@ struct InitialConfiguration {
           stats(input_stats) {}
 };
 
-bool has_overlap_squared(const std::vector<Point>& points,
-                         const PeriodicCellList& cells,
-                         int particle,
-                         double radius,
-                         double box,
-                         std::uint64_t& distance_checks) {
-    const double diameter_squared = 4.0 * radius * radius;
+bool strict_overlap_from_squared(double distance_squared,
+                                 double diameter,
+                                 std::uint64_t* sqrt_calls = nullptr) {
+    // The squared comparison is only a rejection guard. Near contact, rounding
+    // makes d2 < diameter*diameter differ from sqrt(d2) < diameter, including
+    // at apparently exact tangency. Fall back for equality as well: subnormal
+    // products can round down such that sqrt(d2) is still strictly smaller.
+    const double diameter_squared = diameter * diameter;
+    if (distance_squared > diameter_squared) {
+        return false;
+    }
+    if (sqrt_calls != nullptr) {
+        ++*sqrt_calls;
+    }
+    return std::sqrt(distance_squared) < diameter;
+}
+
+bool has_strict_overlap(const std::vector<Point>& points,
+                        const PeriodicCellList& cells,
+                        int particle,
+                        double radius,
+                        double box,
+                        std::uint64_t& distance_checks,
+                        std::uint64_t* sqrt_calls = nullptr) {
+    const double diameter = radius + radius;
     bool overlap = false;
     cells.for_each_neighbor_until(particle, [&](int neighbor) {
         if (neighbor == particle) {
             return true;
         }
         ++distance_checks;
-        if (squared_distance(points[static_cast<std::size_t>(particle)],
-                             points[static_cast<std::size_t>(neighbor)], box) <
-            diameter_squared) {
+        if (strict_overlap_from_squared(
+                squared_distance(points[static_cast<std::size_t>(particle)],
+                                 points[static_cast<std::size_t>(neighbor)], box),
+                diameter, sqrt_calls)) {
             overlap = true;
             return false;
         }
@@ -597,8 +616,8 @@ InitialConfiguration initialize_lattice_mc(const Parameters& parameters) {
                            box);
             cells.add(static_cast<int>(particle), points[particle]);
 
-            if (has_overlap_squared(points, cells, static_cast<int>(particle), radius, box,
-                                    stats.distance_checks)) {
+            if (has_strict_overlap(points, cells, static_cast<int>(particle), radius, box,
+                                   stats.distance_checks)) {
                 cells.remove(static_cast<int>(particle));
                 points[particle] = previous;
                 cells.add(static_cast<int>(particle), points[particle]);
@@ -631,8 +650,8 @@ InitialConfiguration initialize_rsa(const Parameters& parameters) {
             ++stats.trials;
             points[particle] = {rng.unit() * box, rng.unit() * box};
             cells.add(static_cast<int>(particle), points[particle]);
-            if (!has_overlap_squared(points, cells, static_cast<int>(particle), radius, box,
-                                     stats.distance_checks)) {
+            if (!has_strict_overlap(points, cells, static_cast<int>(particle), radius, box,
+                                    stats.distance_checks)) {
                 ++stats.accepted;
                 placed = true;
                 break;
@@ -790,8 +809,8 @@ bool has_overlap_fast(const SimulationState& state,
                       Counters& counters,
                       std::uint64_t& phase_distance_checks) {
     std::uint64_t checks = 0;
-    const bool overlap =
-        has_overlap_squared(state.points, state.cells, particle, state.radius, state.box, checks);
+    const bool overlap = has_strict_overlap(state.points, state.cells, particle, state.radius,
+                                            state.box, checks, &counters.sqrt_calls);
     counters.distance_checks += checks;
     phase_distance_checks += checks;
     return overlap;
@@ -800,13 +819,15 @@ bool has_overlap_fast(const SimulationState& state,
 bool has_overlap_at_point_fast(const SimulationState& state,
                                const Point& candidate,
                                Counters& counters) {
-    const double diameter_squared = 4.0 * state.radius * state.radius;
+    const double diameter = state.radius + state.radius;
     bool overlap = false;
     state.cells.for_each_point_neighbor_until(candidate, [&](int neighbor) {
         ++counters.distance_checks;
         ++counters.relaxation_distance_checks;
-        if (squared_distance(candidate, state.points[static_cast<std::size_t>(neighbor)],
-                             state.box) < diameter_squared) {
+        if (strict_overlap_from_squared(
+                squared_distance(candidate, state.points[static_cast<std::size_t>(neighbor)],
+                                 state.box),
+                diameter, &counters.sqrt_calls)) {
             overlap = true;
             return false;
         }
@@ -850,6 +871,7 @@ int discover_overlaps_omp(const SimulationState& state,
     workspace.representatives.clear();
     std::fill(workspace.overlap_flags.begin(), workspace.overlap_flags.end(), 0);
     std::uint64_t distance_checks = 0;
+    std::uint64_t sqrt_calls = 0;
     int threads_used = 1;
 
 #ifdef _OPENMP
@@ -857,7 +879,7 @@ int discover_overlaps_omp(const SimulationState& state,
     if (requested_threads > 0) {
         omp_set_num_threads(requested_threads);
     }
-#pragma omp parallel reduction(+ : distance_checks)
+#pragma omp parallel reduction(+ : distance_checks, sqrt_calls)
     {
 #pragma omp single
         { threads_used = omp_get_num_threads(); }
@@ -865,27 +887,34 @@ int discover_overlaps_omp(const SimulationState& state,
         for (std::ptrdiff_t particle = 0;
              particle < static_cast<std::ptrdiff_t>(state.points.size()); ++particle) {
             std::uint64_t local_checks = 0;
+            std::uint64_t local_sqrt_calls = 0;
             workspace.overlap_flags[static_cast<std::size_t>(particle)] =
                 static_cast<unsigned char>(
-                    has_overlap_squared(state.points, state.cells, static_cast<int>(particle),
-                                        state.radius, state.box, local_checks));
+                    has_strict_overlap(state.points, state.cells, static_cast<int>(particle),
+                                       state.radius, state.box, local_checks,
+                                       &local_sqrt_calls));
             distance_checks += local_checks;
+            sqrt_calls += local_sqrt_calls;
         }
     }
 #else
     (void)requested_threads;
     for (std::size_t particle = 0; particle < state.points.size(); ++particle) {
         std::uint64_t local_checks = 0;
+        std::uint64_t local_sqrt_calls = 0;
         workspace.overlap_flags[particle] = static_cast<unsigned char>(
-            has_overlap_squared(state.points, state.cells, static_cast<int>(particle), state.radius,
-                                state.box, local_checks));
+            has_strict_overlap(state.points, state.cells, static_cast<int>(particle),
+                               state.radius, state.box, local_checks,
+                               &local_sqrt_calls));
         distance_checks += local_checks;
+        sqrt_calls += local_sqrt_calls;
     }
 #endif
 
     counters.overlap_particle_scans += state.points.size();
     counters.distance_checks += distance_checks;
     counters.discovery_distance_checks += distance_checks;
+    counters.sqrt_calls += sqrt_calls;
     // Serial compaction is the reproducibility boundary: output is always index ordered.
     for (std::size_t particle = 0; particle < workspace.overlap_flags.size(); ++particle) {
         if (workspace.overlap_flags[particle] != 0) {
@@ -1094,17 +1123,17 @@ struct PairEvent {
     std::uint64_t generation_b = 0;
 };
 
-std::size_t first_strict_event_step(const std::vector<double>& diameter_squared,
-                                    double distance_squared,
+std::size_t first_strict_event_step(const std::vector<double>& diameters,
+                                    double distance,
                                     std::size_t current_step) {
-    if (current_step + 1U >= diameter_squared.size()) {
-        return diameter_squared.size();
+    if (current_step + 1U >= diameters.size()) {
+        return diameters.size();
     }
     const auto search_begin =
-        diameter_squared.begin() + static_cast<std::ptrdiff_t>(current_step + 1U);
+        diameters.begin() + static_cast<std::ptrdiff_t>(current_step + 1U);
     const auto event_position =
-        std::upper_bound(search_begin, diameter_squared.end(), distance_squared);
-    return static_cast<std::size_t>(event_position - diameter_squared.begin());
+        std::upper_bound(search_begin, diameters.end(), distance);
+    return static_cast<std::size_t>(event_position - diameters.begin());
 }
 
 class EventCalendar {
@@ -1113,7 +1142,7 @@ class EventCalendar {
                   const Parameters& parameters,
                   Counters& counters)
         : radii_(build_radii(state.radius, parameters)),
-          diameter_squared_(radii_.size()),
+          diameters_(radii_.size()),
           events_at_step_(radii_.size()),
           generations_(state.points.size(), 0),
           endpoint_bits_((state.points.size() + 63U) / 64U, 0) {
@@ -1122,8 +1151,8 @@ class EventCalendar {
             throw std::logic_error(
                 "event scheduler requires cell width at least the final diameter");
         }
-        std::transform(radii_.begin(), radii_.end(), diameter_squared_.begin(),
-                       [](double radius) { return 4.0 * radius * radius; });
+        std::transform(radii_.begin(), radii_.end(), diameters_.begin(),
+                       [](double radius) { return radius + radius; });
         enumerate_all_pairs(state, 0, EventScheduleOrigin::initial, counters);
         live_count_at_last_rebuild_ = queued_events_;
         counters.event_queued_end = queued_events_;
@@ -1156,7 +1185,7 @@ class EventCalendar {
         }
         queued_events_ -= bucket.size();
 
-        const double diameter_squared = 4.0 * state.radius * state.radius;
+        const double diameter = state.radius + state.radius;
         for (const PairEvent& event : bucket) {
             const std::size_t a = event.a;
             const std::size_t b = event.b;
@@ -1167,12 +1196,13 @@ class EventCalendar {
                 continue;
             }
 #ifndef NDEBUG
-            if (!(squared_distance(state.points[a], state.points[b], state.box) <
-                  diameter_squared)) {
+            if (!strict_overlap_from_squared(
+                    squared_distance(state.points[a], state.points[b], state.box),
+                    diameter)) {
                 throw std::logic_error("live event is not overlapping at its scheduled step");
             }
 #else
-            (void)diameter_squared;
+            (void)diameter;
 #endif
             endpoint_bits_[a / 64U] |= 1ULL << (a % 64U);
             endpoint_bits_[b / 64U] |= 1ULL << (b % 64U);
@@ -1269,12 +1299,13 @@ class EventCalendar {
         ++counters.event_candidate_pairs;
         ++counters.distance_checks;
         ++counters.scheduler_distance_checks;
-        const double distance_squared =
-            squared_distance(state.points[static_cast<std::size_t>(a)],
-                             state.points[static_cast<std::size_t>(b)], state.box);
+        const double distance =
+            std::sqrt(squared_distance(state.points[static_cast<std::size_t>(a)],
+                                       state.points[static_cast<std::size_t>(b)], state.box));
+        ++counters.sqrt_calls;
         const std::size_t event_step =
-            first_strict_event_step(diameter_squared_, distance_squared, current_step);
-        if (event_step == diameter_squared_.size()) {
+            first_strict_event_step(diameters_, distance, current_step);
+        if (event_step == diameters_.size()) {
             return;
         }
 
@@ -1355,8 +1386,8 @@ class EventCalendar {
         expected.reserve(representatives.size());
         for (std::size_t particle = 0; particle < state.points.size(); ++particle) {
             std::uint64_t ignored_checks = 0;
-            if (has_overlap_squared(state.points, state.cells, static_cast<int>(particle),
-                                    state.radius, state.box, ignored_checks)) {
+            if (has_strict_overlap(state.points, state.cells, static_cast<int>(particle),
+                                   state.radius, state.box, ignored_checks)) {
                 expected.push_back(static_cast<int>(particle));
             }
         }
@@ -1367,7 +1398,7 @@ class EventCalendar {
     }
 
     std::vector<double> radii_;
-    std::vector<double> diameter_squared_;
+    std::vector<double> diameters_;
     std::vector<std::vector<PairEvent>> events_at_step_;
     std::vector<std::uint64_t> generations_;
     std::vector<std::uint64_t> endpoint_bits_;
@@ -1926,8 +1957,10 @@ int self_test() {
             "repeated fast run is not deterministic");
     require(legacy.counters.sqrt_calls > 0 && legacy.counters.temporary_vectors > 0,
             "legacy path did not exercise sqrt/allocation baseline");
-    require(fast.counters.sqrt_calls == 0 && fast.counters.temporary_vectors == 0,
-            "fast path unexpectedly used sqrt/allocation baseline");
+    require(fast.counters.sqrt_calls > 0 &&
+                fast.counters.sqrt_calls < legacy.counters.sqrt_calls &&
+                fast.counters.temporary_vectors == 0,
+            "fast path did not reduce guarded sqrt calls and temporary allocations");
     require(legacy.counters.anchor_writes ==
                 legacy.counters.compression_steps * parameters.particle_count,
             "legacy did not refresh every anchor");
@@ -1974,6 +2007,37 @@ int self_test() {
     require(first_strict_event_step(strict_thresholds, 9.0, 0) ==
                 strict_thresholds.size(),
             "final-step tangency incorrectly produced an event");
+
+    const double contact_radius = 0x1.d391075c3a5f8p-2;
+    const double contact_dx = 0x1.d37ac47146d6cp-1;
+    const double contact_dy = 0x1.208d140f826dap-6;
+    const double contact_d2 = contact_dx * contact_dx + contact_dy * contact_dy;
+    const double contact_diameter = contact_radius + contact_radius;
+    require(contact_d2 < contact_diameter * contact_diameter &&
+                std::sqrt(contact_d2) == contact_diameter,
+            "contact regression no longer exercises squared-predicate disagreement");
+    std::uint64_t contact_sqrt_calls = 0;
+    require(!strict_overlap_from_squared(contact_d2, contact_diameter,
+                                         &contact_sqrt_calls) &&
+                contact_sqrt_calls == 1,
+            "guarded contact predicate differs from the legacy strict predicate");
+
+    const double subnormal_diameter = 0x1.0000000000001p-537;
+    const double subnormal_d2 = subnormal_diameter * subnormal_diameter;
+    require(strict_overlap_from_squared(subnormal_d2, subnormal_diameter),
+            "guarded contact predicate mishandled subnormal product rounding");
+    require(!strict_overlap_from_squared(
+                std::nextafter(contact_diameter * contact_diameter,
+                               std::numeric_limits<double>::infinity()),
+                contact_diameter),
+            "guarded contact predicate accepted a distance above the squared guard");
+    const double overflow_diameter =
+        std::nextafter(std::sqrt(std::numeric_limits<double>::max()),
+                       std::numeric_limits<double>::infinity());
+    require(std::isinf(overflow_diameter * overflow_diameter) &&
+                strict_overlap_from_squared(std::numeric_limits<double>::max(),
+                                            overflow_diameter),
+            "guarded contact predicate mishandled squared-threshold overflow");
 
     bool non_finite_oracle_rejected = false;
     try {
