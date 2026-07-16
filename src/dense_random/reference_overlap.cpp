@@ -16,6 +16,10 @@ ReferenceOverlapScan scan_overlaps_reference(std::span<const Point> points,
         throw std::invalid_argument(
             "reference overlap scan requires a finite positive radius and box");
     }
+    if (radius + radius > box) {
+        throw std::invalid_argument(
+            "reference overlap scan requires disk diameter no larger than the periodic box");
+    }
     if (points.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
         throw std::invalid_argument(
             "reference overlap scan exceeds the supported particle index range");

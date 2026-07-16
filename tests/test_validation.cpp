@@ -81,6 +81,15 @@ void test_strict_oracle_boundary() {
     };
     require(final_oracle(outside, radius, 10.0).overlapping_pairs == 0,
             "oracle accepted the outside nextafter");
+
+    const double contact_radius = 0x1.d391075c3a5f8p-2;
+    const double contact_dx = 0x1.d37ac47146d6cp-1;
+    const double contact_dy = 0x1.208d140f826dap-6;
+    const std::vector<Point> rounded_source_contact{
+        {0.0, 0.0}, {contact_dx, contact_dy}};
+    require(final_oracle(rounded_source_contact, contact_radius, 10.0)
+                .overlapping_pairs == 1,
+            "high-precision oracle no longer exposes the rounded source contact");
 }
 
 void test_checksum_contract() {
@@ -113,6 +122,9 @@ void test_invalid_oracle_inputs() {
     require_throws<std::invalid_argument>(
         [&] { (void)final_oracle(empty, infinity, 10.0); },
         "infinite oracle radius was accepted");
+    require_throws<std::invalid_argument>(
+        [&] { (void)final_oracle(empty, 5.1, 10.0); },
+        "disk wider than the periodic box was accepted");
     require_throws<std::invalid_argument>(
         [nan] {
             const std::vector<Point> points{{nan, 0.0}};

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <charconv>
 #include <chrono>
@@ -6,10 +7,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -28,6 +31,8 @@
 #ifdef _OPENMP
 #include <omp.h>
 #endif
+
+#include <unistd.h>
 
 namespace dense_random {
 
@@ -713,6 +718,28 @@ void verify_clear_with_reference(const SimulationState& state,
     }
 }
 
+void validate_final_state_fast(const SimulationState& state) {
+    if (!(state.radius > 0.0) || !std::isfinite(state.radius) ||
+        !(state.box > 0.0) || !std::isfinite(state.box) ||
+        state.radius + state.radius > state.box) {
+        throw std::logic_error(
+            "final state violates finite periodic geometry invariants");
+    }
+    if (!state.cells.validate(state.points)) {
+        throw std::logic_error(
+            "final state violates cell-list membership invariants");
+    }
+    std::uint64_t distance_checks = 0;
+    for (std::size_t particle = 0; particle < state.points.size(); ++particle) {
+        if (has_strict_overlap(
+                state.points, state.cells, static_cast<int>(particle),
+                state.radius, state.box, distance_checks)) {
+            throw std::logic_error(
+                "final state contains an overlap under the source predicate");
+        }
+    }
+}
+
 RunResult run_engine(const InitialConfiguration& initial,
                      const Parameters& parameters,
                      Engine engine,
@@ -828,9 +855,13 @@ RunResult run_engine(const InitialConfiguration& initial,
         }
     }
 
+    const auto compression_end = Clock::now();
+    validate_final_state_fast(state);
+
     RunResult result;
     result.engine = engine;
-    result.seconds = std::chrono::duration<double>(Clock::now() - start).count();
+    result.seconds =
+        std::chrono::duration<double>(compression_end - start).count();
     result.setup_seconds = setup_seconds;
     result.discovery_seconds = discovery_seconds;
     result.relaxation_seconds = relaxation_seconds;
@@ -862,7 +893,10 @@ double maximum_coordinate_difference(const RunResult& lhs, const RunResult& rhs)
 
 bool positions_bitwise_equal(const RunResult& lhs, const RunResult& rhs) {
     if (lhs.points.size() != rhs.points.size() ||
-        std::bit_cast<std::uint64_t>(lhs.radius) != std::bit_cast<std::uint64_t>(rhs.radius)) {
+        std::bit_cast<std::uint64_t>(lhs.radius) !=
+            std::bit_cast<std::uint64_t>(rhs.radius) ||
+        std::bit_cast<std::uint64_t>(lhs.box) !=
+            std::bit_cast<std::uint64_t>(rhs.box)) {
         return false;
     }
     for (std::size_t particle = 0; particle < lhs.points.size(); ++particle) {
@@ -876,13 +910,9 @@ bool positions_bitwise_equal(const RunResult& lhs, const RunResult& rhs) {
     return true;
 }
 
-void write_configuration(const RunResult& result,
-                         const Parameters& parameters,
-                         const std::string& path) {
-    std::ofstream output(path);
-    if (!output) {
-        throw std::runtime_error("cannot open output file: " + path);
-    }
+std::string render_configuration(const RunResult& result,
+                                 const Parameters& parameters) {
+    std::ostringstream output;
     output << "# dense_random C++20 configuration\n"
            << "# engine " << engine_name(result.engine) << " seed " << parameters.seed << " N "
            << result.points.size() << " box " << std::setprecision(17) << result.box << " radius "
@@ -891,6 +921,93 @@ void write_configuration(const RunResult& result,
     for (std::size_t particle = 0; particle < result.points.size(); ++particle) {
         output << particle << ' ' << std::setprecision(17) << result.points[particle].x << ' '
                << result.points[particle].y << ' ' << result.radius << '\n';
+    }
+    if (!output) {
+        throw std::runtime_error("failed to render configuration output");
+    }
+    return output.str();
+}
+
+struct StagedConfiguration {
+    std::filesystem::path target;
+    std::filesystem::path temporary;
+};
+
+StagedConfiguration stage_configuration(const RunResult& result,
+                                         const Parameters& parameters,
+                                         const std::string& path) {
+    static std::atomic<std::uint64_t> sequence{0};
+    const std::filesystem::path target(path);
+    std::error_code status_error;
+    const std::filesystem::file_status target_status =
+        std::filesystem::status(target, status_error);
+    if (status_error &&
+        status_error != std::errc::no_such_file_or_directory) {
+        throw std::runtime_error(
+            "cannot inspect output path " + path + ": " +
+            status_error.message());
+    }
+    if (!status_error && std::filesystem::exists(target_status) &&
+        !std::filesystem::is_regular_file(target_status)) {
+        throw std::runtime_error(
+            "output path exists and is not a regular file: " + path);
+    }
+    std::filesystem::path temporary = target;
+    temporary += ".tmp." + std::to_string(static_cast<long long>(::getpid())) +
+                 "." + std::to_string(sequence.fetch_add(1));
+
+    const std::string content = render_configuration(result, parameters);
+    if (content.size() >
+        static_cast<std::size_t>(
+            std::numeric_limits<std::streamsize>::max())) {
+        throw std::runtime_error(
+            "configuration output exceeds stream size limits");
+    }
+    std::ofstream output(
+        temporary, std::ios::binary | std::ios::out | std::ios::trunc);
+    if (!output) {
+        throw std::runtime_error(
+            "cannot stage output file " + path + " via " +
+            temporary.string());
+    }
+    output.write(content.data(), static_cast<std::streamsize>(content.size()));
+    output.flush();
+    if (!output) {
+        output.close();
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+        throw std::runtime_error(
+            "failed while staging output file: " + path);
+    }
+    output.close();
+    if (output.fail()) {
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+        throw std::runtime_error(
+            "failed to close staged output file: " + path);
+    }
+    return {target, temporary};
+}
+
+void discard_staged_configurations(
+    const std::vector<StagedConfiguration>& staged) noexcept {
+    for (const StagedConfiguration& output : staged) {
+        std::error_code ignored;
+        std::filesystem::remove(output.temporary, ignored);
+    }
+}
+
+void publish_staged_configurations(
+    std::vector<StagedConfiguration>& staged) {
+    for (StagedConfiguration& output : staged) {
+        std::error_code error;
+        std::filesystem::rename(output.temporary, output.target, error);
+        if (error) {
+            throw std::runtime_error(
+                "cannot publish output file " + output.target.string() +
+                ": " + error.message());
+        }
+        output.temporary.clear();
     }
 }
 
@@ -1351,6 +1468,11 @@ int self_test() {
             "fast and event positions are not bitwise identical");
     require(positions_bitwise_equal(fast, event_rebuild),
             "fast and rebuilding-event positions are not bitwise identical");
+    RunResult altered_box = fast;
+    altered_box.box =
+        std::nextafter(altered_box.box, std::numeric_limits<double>::infinity());
+    require(!positions_bitwise_equal(fast, altered_box),
+            "bitwise state comparison ignored the periodic box");
     require(relaxation_counters_equal(fast.counters, event.counters),
             "fast and event RNG-sensitive counters differ");
     require(relaxation_counters_equal(fast.counters, event_rebuild.counters),
@@ -1525,9 +1647,6 @@ int run_command(const Parameters& parameters) {
     if (initial_oracle.performed && initial_oracle.overlapping_pairs != 0) {
         throw std::runtime_error("initializer failed the independent O(N^2) oracle");
     }
-    if (!parameters.json) {
-        print_initialization(initial, parameters);
-    }
 
     std::vector<RunResult> results;
     if (parameters.engine == "all") {
@@ -1540,6 +1659,34 @@ int run_command(const Parameters& parameters) {
     }
 
     bool oracle_failure = false;
+    for (const RunResult& result : results) {
+        oracle_failure = oracle_failure ||
+                         (result.oracle.performed &&
+                          result.oracle.overlapping_pairs != 0);
+    }
+
+    std::vector<StagedConfiguration> staged;
+    if (!oracle_failure && !parameters.output_path.empty()) {
+        try {
+            staged.reserve(results.size());
+            for (const RunResult& result : results) {
+                std::string path = parameters.output_path;
+                if (results.size() > 1) {
+                    path += "." + std::string(engine_name(result.engine));
+                }
+                staged.push_back(
+                    stage_configuration(result, parameters, path));
+            }
+            publish_staged_configurations(staged);
+        } catch (...) {
+            discard_staged_configurations(staged);
+            throw;
+        }
+    }
+
+    if (!parameters.json) {
+        print_initialization(initial, parameters);
+    }
     for (std::size_t index = 0; index < results.size(); ++index) {
         const RunResult& result = results[index];
         if (parameters.json) {
@@ -1548,15 +1695,6 @@ int run_command(const Parameters& parameters) {
             print_json_result(result, initial, initial_oracle, parameters, baseline);
         } else {
             print_result(result, parameters);
-        }
-        oracle_failure = oracle_failure ||
-                         (result.oracle.performed && result.oracle.overlapping_pairs != 0);
-        if (!parameters.output_path.empty()) {
-            std::string path = parameters.output_path;
-            if (results.size() > 1) {
-                path += "." + std::string(engine_name(result.engine));
-            }
-            write_configuration(result, parameters, path);
         }
     }
 

@@ -42,7 +42,9 @@ Add `--json` for one JSON line per engine. Its `timing_seconds` object separates
 before the engine cell list and cached stencils are constructed. Use
 `--skip-oracle` for large timing sweeps; the default still runs both
 independent O(N^2) oracles, while a skipped JSON run emits `"valid": null` and
-`"oracle": null`.
+`"oracle": null`. Finite/in-box coordinates, cell membership, periodic
+self-image geometry, and absence of source-predicate overlaps are checked
+unconditionally with an O(N + local-neighbors) final pass.
 
 ## Run and compare
 
@@ -161,3 +163,11 @@ That scanner does not call the cell list, optimized contact helper, event
 calendar, or final oracle. Debug runs enable the same checks automatically for
 `N <= 128`; self-test also forces frequent calendar rebuilds and covers strict
 tangency, adjacent `nextafter` values, and periodic edge/corner pairs.
+
+The per-step reference scan intentionally reproduces the source program's
+double-precision `sqrt(d2) < 2*r` decision so it can verify trajectory
+equivalence. Final `valid` is a separate, more conservative physical check:
+its long-double minimum-image geometry can classify an extremely near-contact
+pair as overlapping even when the rounded double-precision source predicate
+classifies it as tangent. Both contracts have explicit regression tests; the
+stricter final oracle never changes the generated trajectory.

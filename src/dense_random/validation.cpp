@@ -23,6 +23,10 @@ OracleResult final_oracle(std::span<const Point> points, double radius, double b
         !std::isfinite(box)) {
         throw std::invalid_argument("oracle requires a finite positive radius and box");
     }
+    if (radius + radius > box) {
+        throw std::invalid_argument(
+            "oracle requires disk diameter no larger than the periodic box");
+    }
     for (const Point& point : points) {
         if (!std::isfinite(point.x) || !std::isfinite(point.y) || point.x < 0.0 ||
             point.x >= box || point.y < 0.0 || point.y >= box) {

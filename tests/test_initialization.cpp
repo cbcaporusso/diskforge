@@ -147,6 +147,16 @@ void test_failure_paths() {
     require_throws<std::invalid_argument>(
         [&] { (void)initialize(non_finite_move); },
         "non-finite Monte Carlo move extent was accepted");
+
+    Parameters self_image;
+    self_image.particle_count = 1;
+    self_image.initial_packing_fraction = 1.0;
+    self_image.final_packing_fraction = 1.0;
+    self_image.initializer = Initializer::rsa;
+    self_image.mc_sweeps = 0;
+    require_throws<std::invalid_argument>(
+        [&] { (void)initialize(self_image); },
+        "disk overlapping its own periodic image was accepted");
 }
 
 }  // namespace

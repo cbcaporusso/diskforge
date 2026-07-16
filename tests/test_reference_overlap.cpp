@@ -111,6 +111,9 @@ void test_invalid_inputs() {
         [infinity] { (void)scan_overlaps_reference({}, 0.5, infinity); },
         "infinite box was accepted");
     require_throws<std::invalid_argument>(
+        [] { (void)scan_overlaps_reference({}, 5.1, 10.0); },
+        "disk wider than the periodic box was accepted");
+    require_throws<std::invalid_argument>(
         [nan] { (void)scan_overlaps_reference({{{nan, 0.0}}}, 0.5, 10.0); },
         "NaN coordinate was accepted");
     require_throws<std::invalid_argument>(

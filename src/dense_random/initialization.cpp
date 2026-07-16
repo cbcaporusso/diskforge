@@ -10,6 +10,8 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -19,10 +21,44 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+void validate_periodic_disk_geometry(double radius,
+                                     double box,
+                                     std::string_view initializer) {
+    if (radius + radius > box) {
+        throw std::invalid_argument(
+            std::string(initializer) +
+            " requires disk diameter no larger than the periodic box");
+    }
+}
+
+void validate_initialized_state(const std::vector<Point>& points,
+                                const PeriodicCellList& cells,
+                                double radius,
+                                double box,
+                                std::string_view initializer) {
+    validate_periodic_disk_geometry(radius, box, initializer);
+    if (!cells.validate(points)) {
+        throw std::logic_error(
+            std::string("cell-list invariant failed after ") +
+            std::string(initializer) + " initialization");
+    }
+    std::uint64_t distance_checks = 0;
+    for (std::size_t particle = 0; particle < points.size(); ++particle) {
+        if (has_strict_overlap(
+                points, cells, static_cast<int>(particle), radius, box,
+                distance_checks)) {
+            throw std::logic_error(
+                std::string(initializer) +
+                " initialization produced a source-predicate overlap");
+        }
+    }
+}
+
 InitialConfiguration initialize_lattice_mc(const Parameters& parameters) {
     const auto start = Clock::now();
     const double box = box_length(parameters);
     const double radius = initial_radius(parameters, box);
+    validate_periodic_disk_geometry(radius, box, "lattice-MC");
     const double diameter = 2.0 * radius;
     const std::size_t columns =
         static_cast<std::size_t>(std::ceil(std::sqrt(static_cast<double>(
@@ -84,9 +120,8 @@ InitialConfiguration initialize_lattice_mc(const Parameters& parameters) {
         }
     }
 
-    if (!cells.validate(points)) {
-        throw std::logic_error("cell-list invariant failed after lattice-MC initialization");
-    }
+    validate_initialized_state(
+        points, cells, radius, box, "lattice-MC");
     stats.rng_draws = rng.draw_count();
     stats.seconds = std::chrono::duration<double>(Clock::now() - start).count();
     return InitialConfiguration(std::move(points), rng, box, radius, stats);
@@ -96,6 +131,7 @@ InitialConfiguration initialize_rsa(const Parameters& parameters) {
     const auto start = Clock::now();
     const double box = box_length(parameters);
     const double radius = initial_radius(parameters, box);
+    validate_periodic_disk_geometry(radius, box, "RSA");
     std::vector<Point> points(parameters.particle_count);
     PeriodicCellList cells(box, 2.0 * parameters.final_radius, parameters.particle_count);
     ReproducibleRng rng(parameters.seed);
@@ -121,9 +157,7 @@ InitialConfiguration initialize_rsa(const Parameters& parameters) {
         }
     }
 
-    if (!cells.validate(points)) {
-        throw std::logic_error("cell-list invariant failed after RSA initialization");
-    }
+    validate_initialized_state(points, cells, radius, box, "RSA");
     stats.rng_draws = rng.draw_count();
     stats.seconds = std::chrono::duration<double>(Clock::now() - start).count();
     return InitialConfiguration(std::move(points), rng, box, radius, stats);

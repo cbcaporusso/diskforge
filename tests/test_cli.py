@@ -379,6 +379,7 @@ class CliContractTests(unittest.TestCase):
     def test_configuration_output_bytes_and_shape(self) -> None:
         with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
             output = Path(directory) / "configuration.txt"
+            output.write_bytes(b"pre-existing sentinel\n")
             completed = invoke(
                 "run",
                 "--engine",
@@ -413,6 +414,50 @@ class CliContractTests(unittest.TestCase):
                 self.assertGreaterEqual(float(fields[2]), 0.0)
                 self.assertLess(float(fields[2]), 5.2844363968080144)
                 self.assertEqual(float(fields[3]), 0.5)
+
+    def test_output_failure_emits_no_success_record(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+            target = Path(directory) / "existing-directory"
+            target.mkdir()
+            completed = invoke(
+                "run",
+                "--engine",
+                "event",
+                *MICRO_OPTIONS,
+                "--json",
+                "--output",
+                str(target),
+            )
+            self.assertEqual(completed.returncode, 2)
+            self.assertEqual(completed.stdout, "")
+            self.assertIn(
+                "ERROR: output path exists and is not a regular file:",
+                completed.stderr,
+            )
+            self.assertTrue(target.is_dir())
+            self.assertEqual(list(Path(directory).iterdir()), [target])
+
+    def test_all_engine_output_staging_is_transactional(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+            base = Path(directory) / "configuration"
+            blocked = Path(f"{base}.scan-omp")
+            blocked.mkdir()
+            completed = invoke(
+                "run",
+                "--engine",
+                "all",
+                *MICRO_OPTIONS,
+                "--json",
+                "--output",
+                str(base),
+            )
+            self.assertEqual(completed.returncode, 2)
+            self.assertEqual(completed.stdout, "")
+            self.assertIn(
+                "ERROR: output path exists and is not a regular file:",
+                completed.stderr,
+            )
+            self.assertEqual(list(Path(directory).iterdir()), [blocked])
 
     def test_aliases_and_implicit_run(self) -> None:
         canonical = invoke("run", "--engine", "event", *MICRO_OPTIONS, "--json")
