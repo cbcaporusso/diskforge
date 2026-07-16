@@ -6,6 +6,16 @@ RELEASE_FLAGS := -O3 -DNDEBUG -march=native -flto
 DEBUG_FLAGS := -O0 -g3 -D_GLIBCXX_ASSERTIONS
 ASAN_FLAGS := -O1 -g3 -fsanitize=address,undefined -fno-omit-frame-pointer \
 	-fno-sanitize-recover=all
+INCLUDE_FLAGS := -Isrc
+SOURCES := src/main.cpp dense_random.cpp
+RELEASE_DIR := build/release
+DEBUG_DIR := build/debug
+ASAN_DIR := build/asan
+RELEASE_OBJECTS := $(addprefix $(RELEASE_DIR)/,$(SOURCES:.cpp=.o))
+DEBUG_OBJECTS := $(addprefix $(DEBUG_DIR)/,$(SOURCES:.cpp=.o))
+ASAN_OBJECTS := $(addprefix $(ASAN_DIR)/,$(SOURCES:.cpp=.o))
+DEPENDENCIES := $(RELEASE_OBJECTS:.o=.d) $(DEBUG_OBJECTS:.o=.d) \
+	$(ASAN_OBJECTS:.o=.d)
 
 .PHONY: all release debug asan test test-cli asan-test benchmark benchmark-smoke clean
 
@@ -21,14 +31,32 @@ debug: dense_random_debug
 
 asan: dense_random_asan
 
-dense_random: dense_random.cpp
-	$(CXX) $(COMMON_FLAGS) $(RELEASE_FLAGS) $(CPPFLAGS) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+dense_random: $(RELEASE_OBJECTS) Makefile
+	$(CXX) $(COMMON_FLAGS) $(RELEASE_FLAGS) $(CXXFLAGS) \
+		$(RELEASE_OBJECTS) -o $@ $(LDFLAGS)
 
-dense_random_debug: dense_random.cpp
-	$(CXX) $(COMMON_FLAGS) $(DEBUG_FLAGS) $(CPPFLAGS) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+dense_random_debug: $(DEBUG_OBJECTS) Makefile
+	$(CXX) $(COMMON_FLAGS) $(DEBUG_FLAGS) $(CXXFLAGS) \
+		$(DEBUG_OBJECTS) -o $@ $(LDFLAGS)
 
-dense_random_asan: dense_random.cpp
-	$(CXX) $(COMMON_FLAGS) $(ASAN_FLAGS) $(CPPFLAGS) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+dense_random_asan: $(ASAN_OBJECTS) Makefile
+	$(CXX) $(COMMON_FLAGS) $(ASAN_FLAGS) $(CXXFLAGS) \
+		$(ASAN_OBJECTS) -o $@ $(LDFLAGS)
+
+$(RELEASE_DIR)/%.o: %.cpp Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(COMMON_FLAGS) $(RELEASE_FLAGS) $(INCLUDE_FLAGS) $(CPPFLAGS) \
+		$(CXXFLAGS) -MMD -MP -c $< -o $@
+
+$(DEBUG_DIR)/%.o: %.cpp Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(COMMON_FLAGS) $(DEBUG_FLAGS) $(INCLUDE_FLAGS) $(CPPFLAGS) \
+		$(CXXFLAGS) -MMD -MP -c $< -o $@
+
+$(ASAN_DIR)/%.o: %.cpp Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(COMMON_FLAGS) $(ASAN_FLAGS) $(INCLUDE_FLAGS) $(CPPFLAGS) \
+		$(CXXFLAGS) -MMD -MP -c $< -o $@
 
 test: dense_random dense_random_debug
 	./dense_random self-test
@@ -61,4 +89,7 @@ benchmark-smoke: dense_random
 		--compression-a 250 --epsilon-floor 0.001 --threads 6
 
 clean:
+	rm -rf build
 	rm -f dense_random dense_random_debug dense_random_asan dense_random_first_build
+
+-include $(DEPENDENCIES)

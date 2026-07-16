@@ -21,6 +21,8 @@
 #include <utility>
 #include <vector>
 
+#include "dense_random/app.hpp"
+
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -2175,27 +2177,26 @@ int run_command(const Parameters& parameters) {
     return 0;
 }
 
-}  // namespace dense_random
-
-int main(int argc, char** argv) {
+int app_main(int argc, char** argv) {
     try {
         if (argc >= 2) {
             const std::string_view command(argv[1]);
             if (command == "self-test" || command == "--self-test") {
-                return dense_random::self_test();
+                return self_test();
             }
             if (command == "--help" || command == "-h" || command == "help") {
-                dense_random::print_usage(std::cout);
+                print_usage(std::cout);
                 return 0;
             }
             if (command == "run") {
-                return dense_random::run_command(
-                    dense_random::parse_run_arguments(argc, argv, 2));
+                return run_command(parse_run_arguments(argc, argv, 2));
             }
         }
-        return dense_random::run_command(dense_random::parse_run_arguments(argc, argv, 1));
+        return run_command(parse_run_arguments(argc, argv, 1));
     } catch (const std::exception& error) {
         std::cerr << "ERROR: " << error.what() << '\n';
         return 2;
     }
 }
+
+}  // namespace dense_random
