@@ -66,10 +66,12 @@ The primary `make benchmark` target uses `scripts/benchmark.py`, pins the six
 physical cores, randomizes adjacent baseline/candidate order, retains timeouts
 and nonzero exits, checksum-gates exact pairs, and reports clustered-bootstrap
 confidence intervals for compression, accounted total, and observed process
-wall time. Override `BENCHMARK_SEEDS`, `BENCHMARK_REPEATS`, or
-`BENCHMARK_RESULTS_DIR` from `make` when needed. The harness exits nonzero when
-any run fails even though it still writes both reports; this is intentional so
-the stochastic relocation cap cannot disappear from a speedup summary.
+wall time. Reports include per-engine completion, matched-pair coverage, and
+the source commit/dirty state when the executable is inside a Git worktree.
+Override `BENCHMARK_SEEDS`, `BENCHMARK_REPEATS`, or `BENCHMARK_RESULTS_DIR`
+from `make` when needed. The harness exits nonzero when any run fails even
+though it still writes both reports; this is intentional so the stochastic
+relocation cap cannot disappear from a speedup summary.
 
 For custom experiments:
 

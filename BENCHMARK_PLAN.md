@@ -94,6 +94,12 @@ interval. A headline speedup is accepted only if the lower confidence bound is
 greater than one for the primary workload. Run order is randomized in paired
 AB/BA blocks; best-run or ratio-of-minima claims are forbidden.
 
+Every report also gives attempted/completed/failed runs per engine and the
+fraction of scheduled baseline/candidate pairs that both completed and matched
+the configured equivalence field. The machine manifest records the executable's
+Git repository, commit, and dirty state when those can be established without
+guessing; copied binaries outside a worktree are labeled unavailable.
+
 Thread results include speedup and parallel efficiency. GPU results are compared
 against the best measured CPU implementation, not only the serial legacy
 baseline, and kernel-only GPU timing is secondary to end-to-end timing.

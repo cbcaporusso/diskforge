@@ -33,6 +33,7 @@ import socket
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
@@ -167,6 +168,98 @@ def compiler_manifest(command_text: str) -> dict[str, Any]:
     return manifest
 
 
+def git_source_manifest(search_paths: Sequence[Path]) -> dict[str, Any]:
+    """Describe the first Git worktree containing one of ``search_paths``.
+
+    :func:`machine_manifest` passes only the executable's directory. Falling
+    back to the harness worktree could falsely attribute an unrelated or copied
+    binary to the harness's current commit. Git failures are recorded rather
+    than making a benchmark fail.
+    """
+
+    manifest: dict[str, Any] = {
+        "repository_root": None,
+        "commit": None,
+        "dirty": None,
+    }
+    git = shutil.which("git")
+    if not git:
+        manifest["error"] = "git executable not found"
+        return manifest
+
+    unique_paths: list[Path] = []
+    seen: set[str] = set()
+    for path in search_paths:
+        try:
+            normalized = path.expanduser().resolve()
+        except OSError:
+            normalized = path.expanduser().absolute()
+        key = str(normalized)
+        if key not in seen:
+            seen.add(key)
+            unique_paths.append(normalized)
+
+    repository_root: Path | None = None
+    discovery_errors: list[str] = []
+    for path in unique_paths:
+        try:
+            completed = subprocess.run(
+                [git, "-C", str(path), "rev-parse", "--show-toplevel"],
+                capture_output=True,
+                text=True,
+                timeout=5.0,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            discovery_errors.append(f"{path}: {error}")
+            continue
+        if completed.returncode == 0 and completed.stdout.strip():
+            repository_root = Path(completed.stdout.strip()).resolve()
+            break
+
+    if repository_root is None:
+        if discovery_errors:
+            manifest["error"] = "; ".join(discovery_errors)
+        return manifest
+
+    manifest["repository_root"] = str(repository_root)
+    commands = {
+        "commit": [git, "-C", str(repository_root), "rev-parse", "HEAD"],
+        "status": [
+            git,
+            "-C",
+            str(repository_root),
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=normal",
+        ],
+    }
+    errors: list[str] = []
+    for name, command in commands.items():
+        try:
+            completed = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=5.0,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            errors.append(f"{name}: {error}")
+            continue
+        if completed.returncode != 0:
+            detail = completed.stderr.strip() or f"exit status {completed.returncode}"
+            errors.append(f"{name}: {detail}")
+            continue
+        if name == "commit":
+            manifest["commit"] = completed.stdout.strip() or None
+        else:
+            manifest["dirty"] = bool(completed.stdout)
+    if errors:
+        manifest["error"] = "; ".join(errors)
+    return manifest
+
+
 def machine_manifest(program: str, compiler_command: str) -> dict[str, Any]:
     executable = resolve_executable(program)
     binary: dict[str, Any] = {
@@ -188,6 +281,8 @@ def machine_manifest(program: str, compiler_command: str) -> dict[str, Any]:
         except OSError as error:
             binary["metadata_error"] = str(error)
 
+    source_search_paths = [executable.parent] if executable else []
+
     uname = platform.uname()
     return {
         "hostname": socket.gethostname(),
@@ -206,6 +301,7 @@ def machine_manifest(program: str, compiler_command: str) -> dict[str, Any]:
         },
         "binary": binary,
         "compiler": compiler_manifest(compiler_command),
+        "source_control": git_source_manifest(source_search_paths),
     }
 
 
@@ -668,6 +764,27 @@ def run_one(
     return record
 
 
+def build_engine_run_completion(
+    runs: Sequence[Mapping[str, Any]], engines: Sequence[str]
+) -> dict[str, dict[str, Any]]:
+    """Summarize actual child-process outcomes for each configured engine."""
+
+    records: dict[str, dict[str, Any]] = {}
+    for engine in engines:
+        engine_runs = [run for run in runs if run["engine"] == engine]
+        status_counts = collections.Counter(str(run["status"]) for run in engine_runs)
+        attempted = len(engine_runs)
+        completed = status_counts.get("ok", 0)
+        records[engine] = {
+            "attempted_run_count": attempted,
+            "completed_run_count": completed,
+            "failed_run_count": attempted - completed,
+            "completion_fraction": completed / attempted if attempted else None,
+            "status_counts": dict(status_counts),
+        }
+    return records
+
+
 def build_comparisons(
     runs: Sequence[Mapping[str, Any]],
     *,
@@ -679,23 +796,76 @@ def build_comparisons(
     bootstrap_seed: int,
     equivalence_key: str | None,
 ) -> list[dict[str, Any]]:
+    indexed_runs: dict[tuple[str, str, int, int], Mapping[str, Any]] = {}
     successful: dict[tuple[str, str, int, int], Mapping[str, Any]] = {}
     for run in runs:
+        key = (
+            str(run["pair_candidate"]),
+            str(run["engine"]),
+            int(run["seed"]),
+            int(run["repeat"]),
+        )
+        indexed_runs[key] = run
         if run["status"] == "ok":
-            successful[
-                (
-                    str(run["pair_candidate"]),
-                    str(run["engine"]),
-                    int(run["seed"]),
-                    int(run["repeat"]),
-                )
-            ] = run
+            successful[key] = run
 
     comparisons: list[dict[str, Any]] = []
     for candidate in candidates:
+        scheduled_pair_count = len(seeds) * repeats
+        baseline_completed_run_count = 0
+        candidate_completed_run_count = 0
+        both_completed_pair_count = 0
+        matched_pair_count = 0
+        for seed in seeds:
+            for repeat in range(repeats):
+                baseline_run = indexed_runs.get((candidate, baseline, seed, repeat))
+                candidate_run = indexed_runs.get((candidate, candidate, seed, repeat))
+                baseline_completed = (
+                    baseline_run is not None and baseline_run["status"] == "ok"
+                )
+                candidate_completed = (
+                    candidate_run is not None and candidate_run["status"] == "ok"
+                )
+                baseline_completed_run_count += int(baseline_completed)
+                candidate_completed_run_count += int(candidate_completed)
+                if not (baseline_completed and candidate_completed):
+                    continue
+                both_completed_pair_count += 1
+                if not equivalence_key:
+                    matched_pair_count += 1
+                    continue
+                try:
+                    baseline_equivalence = get_path(
+                        baseline_run["result"], equivalence_key
+                    )
+                    candidate_equivalence = get_path(
+                        candidate_run["result"], equivalence_key
+                    )
+                except (KeyError, TypeError):
+                    continue
+                if baseline_equivalence == candidate_equivalence:
+                    matched_pair_count += 1
+
         comparison: dict[str, Any] = {
             "baseline": baseline,
             "candidate": candidate,
+            "completion": {
+                "scheduled_pair_count": scheduled_pair_count,
+                "baseline_completed_run_count": baseline_completed_run_count,
+                "candidate_completed_run_count": candidate_completed_run_count,
+                "both_completed_pair_count": both_completed_pair_count,
+                "both_completed_fraction": (
+                    both_completed_pair_count / scheduled_pair_count
+                    if scheduled_pair_count
+                    else None
+                ),
+                "matched_pair_count": matched_pair_count,
+                "matched_completion_fraction": (
+                    matched_pair_count / scheduled_pair_count
+                    if scheduled_pair_count
+                    else None
+                ),
+            },
             "metrics": {},
         }
         for metric in (
@@ -726,7 +896,7 @@ def build_comparisons(
                             candidate_equivalence = get_path(
                                 candidate_run["result"], equivalence_key
                             )
-                        except KeyError:
+                        except (KeyError, TypeError):
                             excluded_repeats.append(
                                 {
                                     "repeat": repeat,
@@ -819,6 +989,9 @@ def markdown_report(report: Mapping[str, Any]) -> str:
     machine = report["machine"]
     binary = machine["binary"]
     compiler = machine["compiler"]
+    source_control = machine.get("source_control", {})
+    dirty = source_control.get("dirty")
+    git_state = "dirty" if dirty is True else "clean" if dirty is False else "unavailable"
     child_environment = config["child_environment"]
     environment_text = (
         ", ".join(f"`{key}={value}`" for key, value in sorted(child_environment.items()))
@@ -853,6 +1026,9 @@ def markdown_report(report: Mapping[str, Any]) -> str:
         f"- Binary: `{binary['resolved_path'] or 'unavailable'}`",
         f"- Binary SHA-256: `{binary['sha256'] or 'unavailable'}`",
         f"- Compiler: `{compiler.get('version') or 'unavailable'}`",
+        f"- Git repository: `{source_control.get('repository_root') or 'unavailable'}`",
+        f"- Git commit: `{source_control.get('commit') or 'unavailable'}`",
+        f"- Git working tree: `{git_state}`",
         f"- Harness argv: `{shlex.join(report['harness_argv'])}`",
         "",
         "Speedup ratios are baseline seconds divided by candidate seconds; values",
@@ -869,6 +1045,58 @@ def markdown_report(report: Mapping[str, Any]) -> str:
     ]
     for status, count in sorted(report["run_status_counts"].items()):
         lines.append(f"| {status} | {count} |")
+
+    lines.extend(
+        [
+            "",
+            "### Completion by engine",
+            "",
+            "Baseline runs are attempted once per candidate in every seed/repeat block;",
+            "candidate engines are attempted once per seed/repeat.",
+            "",
+            "| Engine | Attempted | Completed | Failed | Completion fraction |",
+            "|---|---:|---:|---:|---:|",
+        ]
+    )
+    for engine, completion in report["engine_run_completion"].items():
+        lines.append(
+            "| {engine} | {attempted} | {completed} | {failed} | {fraction} |".format(
+                engine=engine,
+                attempted=completion["attempted_run_count"],
+                completed=completion["completed_run_count"],
+                failed=completion["failed_run_count"],
+                fraction=format_number(completion["completion_fraction"]),
+            )
+        )
+
+    lines.extend(
+        [
+            "",
+            "### Comparison coverage",
+            "",
+            "A matched pair has two successful runs and, when configured, matching",
+            "equivalence fields. The matched completion fraction uses all scheduled",
+            "seed/repeat pairs as its denominator.",
+            "",
+            "| Candidate | Scheduled pairs | Baseline completed | Candidate completed | "
+            "Both completed | Matched pairs | Matched completion fraction |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for comparison in report["comparisons"]:
+        completion = comparison["completion"]
+        lines.append(
+            "| {candidate} | {scheduled} | {baseline_completed} | "
+            "{candidate_completed} | {both_completed} | {matched} | {fraction} |".format(
+                candidate=comparison["candidate"],
+                scheduled=completion["scheduled_pair_count"],
+                baseline_completed=completion["baseline_completed_run_count"],
+                candidate_completed=completion["candidate_completed_run_count"],
+                both_completed=completion["both_completed_pair_count"],
+                matched=completion["matched_pair_count"],
+                fraction=format_number(completion["matched_completion_fraction"]),
+            )
+        )
 
     lines.extend(
         [
@@ -1264,6 +1492,15 @@ def run_self_tests() -> None:
                 "seed": seed,
                 "repeat": repeat,
                 "status": status,
+                "result": {
+                    "state": {
+                        "checksum": (
+                            "different"
+                            if (engine, seed, repeat) == ("cand", 2, 0)
+                            else f"state-{seed}-{repeat}"
+                        )
+                    }
+                },
                 "metrics": {
                     "compression_seconds": compression,
                     "total_seconds": total,
@@ -1288,6 +1525,96 @@ def run_self_tests() -> None:
     assert seed_records[2]["ratio"] == 1.5
     assert seed_records[2]["missing_repeats"] == [1]
     assert compression["summary"]["seed_count"] == 2
+    assert comparison["completion"] == {
+        "scheduled_pair_count": 4,
+        "baseline_completed_run_count": 3,
+        "candidate_completed_run_count": 3,
+        "both_completed_pair_count": 3,
+        "both_completed_fraction": 0.75,
+        "matched_pair_count": 3,
+        "matched_completion_fraction": 0.75,
+    }
+
+    engine_completion = build_engine_run_completion(
+        synthetic_runs, ["base", "cand"]
+    )
+    assert engine_completion["base"] == {
+        "attempted_run_count": 4,
+        "completed_run_count": 3,
+        "failed_run_count": 1,
+        "completion_fraction": 0.75,
+        "status_counts": {"ok": 3, "timeout": 1},
+    }
+    assert engine_completion["cand"] == {
+        "attempted_run_count": 3,
+        "completed_run_count": 3,
+        "failed_run_count": 0,
+        "completion_fraction": 1.0,
+        "status_counts": {"ok": 3},
+    }
+
+    equivalence_comparison = build_comparisons(
+        synthetic_runs,
+        baseline="base",
+        candidates=["cand"],
+        seeds=[1, 2],
+        repeats=2,
+        bootstrap_samples=100,
+        bootstrap_seed=11,
+        equivalence_key="state.checksum",
+    )[0]
+    assert equivalence_comparison["completion"]["both_completed_pair_count"] == 3
+    assert equivalence_comparison["completion"]["matched_pair_count"] == 2
+    assert equivalence_comparison["completion"]["matched_completion_fraction"] == 0.5
+    assert (
+        equivalence_comparison["metrics"]["compression_seconds"][
+            "paired_repeat_count"
+        ]
+        == 2
+    )
+
+    git = shutil.which("git")
+    if git:
+        with tempfile.TemporaryDirectory(prefix="dense-random-benchmark-test-") as temp:
+            repository = Path(temp)
+            subprocess.run(
+                [git, "init", "--quiet", str(repository)],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            tracked = repository / "tracked.txt"
+            tracked.write_text("benchmark provenance test\n", encoding="utf-8")
+            subprocess.run(
+                [git, "-C", str(repository), "add", "tracked.txt"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            subprocess.run(
+                [
+                    git,
+                    "-C",
+                    str(repository),
+                    "-c",
+                    "user.name=Benchmark Self Test",
+                    "-c",
+                    "user.email=benchmark-self-test@example.invalid",
+                    "commit",
+                    "--quiet",
+                    "-m",
+                    "test provenance",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            clean_source = git_source_manifest([repository])
+            assert clean_source["repository_root"] == str(repository.resolve())
+            assert clean_source["commit"]
+            assert clean_source["dirty"] is False
+            (repository / "untracked.txt").write_text("dirty\n", encoding="utf-8")
+            assert git_source_manifest([repository])["dirty"] is True
 
     schedule_a = schedule_blocks([1, 2, 3], 2, ["a", "b"], "a", 99)
     schedule_b = schedule_blocks([1, 2, 3], 2, ["a", "b"], "a", 99)
@@ -1412,6 +1739,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "machine": machine_manifest(args.program, args.compiler_command),
         "schedule": schedule,
         "run_status_counts": dict(collections.Counter(run["status"] for run in runs)),
+        "engine_run_completion": build_engine_run_completion(runs, engines),
         "runs": runs,
         "comparisons": comparisons,
     }
