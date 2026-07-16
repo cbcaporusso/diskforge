@@ -108,7 +108,8 @@ The engines are:
   count does not change relaxation order or the checksum. Small systems can be
   slower because of OpenMP overhead. On the Ryzen 5 9600X use `--threads 6`;
   letting libgomp use all 12 SMT threads is much slower because this workload
-  creates a team at every radius step.
+  creates a team at every radius step. Explicit team sizes are scoped to each
+  parallel region, and the caller's OpenMP dynamic setting is restored.
 - `event`: replaces every-radius full-particle discovery scans with a
   precomputed discrete-radius bucket calendar. Unordered pair events carry
   endpoint generations; each due bucket is consumed before any move, its
@@ -123,6 +124,11 @@ report candidate/scheduled/valid/stale events, dirty generation bumps, local
 refreshes, rebuilds, dropped entries, peak queue size, and the final queue size.
 `sqrt_calls` includes guarded contact confirmations and event-scheduler
 distance evaluations.
+
+The test suite locks the seed-42 `mt19937_64` stream and explicit
+integer-to-double conversion with known answers. It also checks complete state,
+oracle, and counter equality for OpenMP team sizes 1, 2, 3, 4, and the runtime
+default under multiple binding/dynamic/schedule environments.
 
 The default initializer places disks on a deterministic near-square
 non-overlapping lattice and applies seeded hard-disk Monte Carlo sweeps in a

@@ -18,26 +18,20 @@ ASAN_DIR := build/asan
 RELEASE_OBJECTS := $(addprefix $(RELEASE_DIR)/,$(SOURCES:.cpp=.o))
 DEBUG_OBJECTS := $(addprefix $(DEBUG_DIR)/,$(SOURCES:.cpp=.o))
 ASAN_OBJECTS := $(addprefix $(ASAN_DIR)/,$(SOURCES:.cpp=.o))
-DEBUG_CELL_LIST_TEST_OBJECT := $(DEBUG_DIR)/tests/test_cell_list.o
-ASAN_CELL_LIST_TEST_OBJECT := $(ASAN_DIR)/tests/test_cell_list.o
-DEBUG_REFERENCE_TEST_OBJECT := $(DEBUG_DIR)/tests/test_reference_overlap.o
-ASAN_REFERENCE_TEST_OBJECT := $(ASAN_DIR)/tests/test_reference_overlap.o
-DEBUG_VALIDATION_TEST_OBJECT := $(DEBUG_DIR)/tests/test_validation.o
-ASAN_VALIDATION_TEST_OBJECT := $(ASAN_DIR)/tests/test_validation.o
-DEBUG_CELL_LIST_TEST := $(DEBUG_DIR)/test_cell_list
-ASAN_CELL_LIST_TEST := $(ASAN_DIR)/test_cell_list
-DEBUG_REFERENCE_TEST := $(DEBUG_DIR)/test_reference_overlap
-ASAN_REFERENCE_TEST := $(ASAN_DIR)/test_reference_overlap
-DEBUG_VALIDATION_TEST := $(DEBUG_DIR)/test_validation
-ASAN_VALIDATION_TEST := $(ASAN_DIR)/test_validation
+UNIT_TESTS := cell_list foundation reference_overlap validation
+DEBUG_UNIT_TEST_OBJECTS := $(UNIT_TESTS:%=$(DEBUG_DIR)/tests/test_%.o)
+ASAN_UNIT_TEST_OBJECTS := $(UNIT_TESTS:%=$(ASAN_DIR)/tests/test_%.o)
+DEBUG_UNIT_TESTS := $(UNIT_TESTS:%=$(DEBUG_DIR)/test_%)
+ASAN_UNIT_TESTS := $(UNIT_TESTS:%=$(ASAN_DIR)/test_%)
 DEPENDENCIES := $(RELEASE_OBJECTS:.o=.d) $(DEBUG_OBJECTS:.o=.d) \
-	$(ASAN_OBJECTS:.o=.d) $(DEBUG_CELL_LIST_TEST_OBJECT:.o=.d) \
-	$(ASAN_CELL_LIST_TEST_OBJECT:.o=.d) $(DEBUG_REFERENCE_TEST_OBJECT:.o=.d) \
-	$(ASAN_REFERENCE_TEST_OBJECT:.o=.d) $(DEBUG_VALIDATION_TEST_OBJECT:.o=.d) \
-	$(ASAN_VALIDATION_TEST_OBJECT:.o=.d)
+	$(ASAN_OBJECTS:.o=.d) $(DEBUG_UNIT_TEST_OBJECTS:.o=.d) \
+	$(ASAN_UNIT_TEST_OBJECTS:.o=.d)
 
-.PHONY: all release debug asan test test-cli test-cell-list test-reference \
-	test-validation asan-test benchmark benchmark-smoke clean
+.PHONY: all release debug asan test test-unit test-cli test-cell-list \
+	test-foundation test-reference test-validation asan-test benchmark \
+	benchmark-smoke clean
+
+.SECONDARY: $(DEBUG_UNIT_TEST_OBJECTS) $(ASAN_UNIT_TEST_OBJECTS)
 
 BENCHMARK_SEEDS ?= 1:31
 BENCHMARK_REPEATS ?= 3
@@ -78,69 +72,46 @@ $(ASAN_DIR)/%.o: %.cpp Makefile
 	$(CXX) $(COMMON_FLAGS) $(ASAN_FLAGS) $(INCLUDE_FLAGS) $(CPPFLAGS) \
 		$(CXXFLAGS) -MMD -MP -c $< -o $@
 
-$(DEBUG_CELL_LIST_TEST): $(DEBUG_CELL_LIST_TEST_OBJECT) \
-		$(DEBUG_DIR)/src/dense_random/cell_list.o Makefile
+$(DEBUG_DIR)/test_%: $(DEBUG_DIR)/tests/test_%.o \
+		$(DEBUG_DIR)/src/dense_random/%.o Makefile
 	$(CXX) $(COMMON_FLAGS) $(DEBUG_FLAGS) $(CXXFLAGS) \
-		$(DEBUG_CELL_LIST_TEST_OBJECT) $(DEBUG_DIR)/src/dense_random/cell_list.o \
-		-o $@ $(LDFLAGS)
+		$(filter %.o,$^) -o $@ $(LDFLAGS)
 
-$(ASAN_CELL_LIST_TEST): $(ASAN_CELL_LIST_TEST_OBJECT) \
-		$(ASAN_DIR)/src/dense_random/cell_list.o Makefile
+$(ASAN_DIR)/test_%: $(ASAN_DIR)/tests/test_%.o \
+		$(ASAN_DIR)/src/dense_random/%.o Makefile
 	$(CXX) $(COMMON_FLAGS) $(ASAN_FLAGS) $(CXXFLAGS) \
-		$(ASAN_CELL_LIST_TEST_OBJECT) $(ASAN_DIR)/src/dense_random/cell_list.o \
-		-o $@ $(LDFLAGS)
-
-$(DEBUG_REFERENCE_TEST): $(DEBUG_REFERENCE_TEST_OBJECT) \
-		$(DEBUG_DIR)/src/dense_random/reference_overlap.o Makefile
-	$(CXX) $(COMMON_FLAGS) $(DEBUG_FLAGS) $(CXXFLAGS) \
-		$(DEBUG_REFERENCE_TEST_OBJECT) \
-		$(DEBUG_DIR)/src/dense_random/reference_overlap.o -o $@ $(LDFLAGS)
-
-$(ASAN_REFERENCE_TEST): $(ASAN_REFERENCE_TEST_OBJECT) \
-		$(ASAN_DIR)/src/dense_random/reference_overlap.o Makefile
-	$(CXX) $(COMMON_FLAGS) $(ASAN_FLAGS) $(CXXFLAGS) \
-		$(ASAN_REFERENCE_TEST_OBJECT) \
-		$(ASAN_DIR)/src/dense_random/reference_overlap.o -o $@ $(LDFLAGS)
-
-$(DEBUG_VALIDATION_TEST): $(DEBUG_VALIDATION_TEST_OBJECT) \
-		$(DEBUG_DIR)/src/dense_random/validation.o Makefile
-	$(CXX) $(COMMON_FLAGS) $(DEBUG_FLAGS) $(CXXFLAGS) \
-		$(DEBUG_VALIDATION_TEST_OBJECT) $(DEBUG_DIR)/src/dense_random/validation.o \
-		-o $@ $(LDFLAGS)
-
-$(ASAN_VALIDATION_TEST): $(ASAN_VALIDATION_TEST_OBJECT) \
-		$(ASAN_DIR)/src/dense_random/validation.o Makefile
-	$(CXX) $(COMMON_FLAGS) $(ASAN_FLAGS) $(CXXFLAGS) \
-		$(ASAN_VALIDATION_TEST_OBJECT) $(ASAN_DIR)/src/dense_random/validation.o \
-		-o $@ $(LDFLAGS)
+		$(filter %.o,$^) -o $@ $(LDFLAGS)
 
 test: dense_random dense_random_debug
 	./dense_random self-test
 	OMP_NUM_THREADS=4 ./dense_random_debug self-test
-	$(MAKE) test-cell-list
-	$(MAKE) test-reference
-	$(MAKE) test-validation
+	$(MAKE) test-unit
 	$(MAKE) test-cli
 	./scripts/benchmark.py --self-test
 
-test-cell-list: $(DEBUG_CELL_LIST_TEST)
-	$(DEBUG_CELL_LIST_TEST)
+test-unit: $(DEBUG_UNIT_TESTS)
+	@for test in $(DEBUG_UNIT_TESTS); do "$$test" || exit $$?; done
 
-test-reference: $(DEBUG_REFERENCE_TEST)
-	$(DEBUG_REFERENCE_TEST)
+test-cell-list: $(DEBUG_DIR)/test_cell_list
+	$(DEBUG_DIR)/test_cell_list
 
-test-validation: $(DEBUG_VALIDATION_TEST)
-	$(DEBUG_VALIDATION_TEST)
+test-foundation: $(DEBUG_DIR)/test_foundation
+	$(DEBUG_DIR)/test_foundation
+
+test-reference: $(DEBUG_DIR)/test_reference_overlap
+	$(DEBUG_DIR)/test_reference_overlap
+
+test-validation: $(DEBUG_DIR)/test_validation
+	$(DEBUG_DIR)/test_validation
 
 test-cli: dense_random
 	python3 tests/test_cli.py
 
-asan-test: dense_random_asan $(ASAN_CELL_LIST_TEST) $(ASAN_REFERENCE_TEST) \
-		$(ASAN_VALIDATION_TEST)
+asan-test: dense_random_asan $(ASAN_UNIT_TESTS)
 	OMP_NUM_THREADS=2 ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 ./dense_random_asan self-test
-	ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 $(ASAN_CELL_LIST_TEST)
-	ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 $(ASAN_REFERENCE_TEST)
-	ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 $(ASAN_VALIDATION_TEST)
+	@for test in $(ASAN_UNIT_TESTS); do \
+		ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 "$$test" || exit $$?; \
+	done
 
 benchmark: dense_random
 	mkdir -p $(BENCHMARK_RESULTS_DIR)

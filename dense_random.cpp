@@ -236,6 +236,8 @@ struct Counters {
     std::uint64_t radius_writes = 0;
     std::uint64_t anchor_writes = 0;
     std::uint64_t rng_draws = 0;
+
+    bool operator==(const Counters&) const = default;
 };
 
 struct SimulationState {
@@ -398,11 +400,12 @@ int discover_overlaps_omp(const SimulationState& state,
     int threads_used = 1;
 
 #ifdef _OPENMP
+    static const int runtime_default_team_size = omp_get_max_threads();
+    const int previous_dynamic = omp_get_dynamic();
+    const int team_size =
+        requested_threads > 0 ? requested_threads : runtime_default_team_size;
     omp_set_dynamic(0);
-    if (requested_threads > 0) {
-        omp_set_num_threads(requested_threads);
-    }
-#pragma omp parallel reduction(+ : distance_checks, sqrt_calls)
+#pragma omp parallel num_threads(team_size) reduction(+ : distance_checks, sqrt_calls)
     {
 #pragma omp single
         { threads_used = omp_get_num_threads(); }
@@ -420,6 +423,7 @@ int discover_overlaps_omp(const SimulationState& state,
             sqrt_calls += local_sqrt_calls;
         }
     }
+    omp_set_dynamic(previous_dynamic);
 #else
     (void)requested_threads;
     for (std::size_t particle = 0; particle < state.points.size(); ++particle) {
@@ -1428,6 +1432,11 @@ int self_test() {
         final_oracle(initial.points, initial.radius, initial.box);
     require(initial_oracle.overlapping_pairs == 0, "lattice-MC initializer has overlaps");
 
+#ifdef _OPENMP
+    const int omp_max_threads_before = omp_get_max_threads();
+    const int omp_dynamic_before = omp_get_dynamic();
+    const int omp_thread_limit = omp_get_thread_limit();
+#endif
     const RunControls verified_steps{StepVerification::discovery_and_clear, false};
     const RunControls verified_rebuilds{StepVerification::discovery_and_clear, true};
     const RunResult legacy =
@@ -1441,6 +1450,13 @@ int self_test() {
     const RunResult event_rebuild =
         run_engine(initial, parameters, Engine::event, verified_rebuilds);
     const RunResult fast_repeat = run_engine(initial, parameters, Engine::scan_fast);
+    std::vector<RunResult> omp_matrix;
+    for (const int thread_count : std::vector<int>{1, 2, 3, 0, 3}) {
+        Parameters omp_parameters = parameters;
+        omp_parameters.threads = thread_count;
+        omp_matrix.push_back(
+            run_engine(initial, omp_parameters, Engine::scan_omp, verified_steps));
+    }
 
     const auto require_complete_step_verification =
         [&](const RunResult& result, std::string_view label) {
@@ -1463,7 +1479,9 @@ int self_test() {
     require_complete_step_verification(omp, "OpenMP");
     require_complete_step_verification(event, "event");
     require_complete_step_verification(event_rebuild, "rebuilding event");
-
+    for (const RunResult& matrix_result : omp_matrix) {
+        require_complete_step_verification(matrix_result, "OpenMP matrix");
+    }
     require(legacy.oracle.overlapping_pairs == 0, "legacy final oracle found an overlap");
     require(fast.oracle.overlapping_pairs == 0, "fast final oracle found an overlap");
     require(omp.oracle.overlapping_pairs == 0, "OpenMP final oracle found an overlap");
@@ -1474,6 +1492,40 @@ int self_test() {
             "legacy and fast positions are not bitwise identical");
     require(positions_bitwise_equal(fast, omp),
             "fast and OpenMP positions are not bitwise identical");
+    for (const RunResult& matrix_result : omp_matrix) {
+        require(positions_bitwise_equal(fast, matrix_result),
+                "OpenMP thread matrix changed the trajectory");
+        require(matrix_result.counters == fast.counters,
+                "OpenMP thread matrix changed deterministic counters");
+        require(matrix_result.oracle.pairs_checked == fast.oracle.pairs_checked &&
+                    matrix_result.oracle.overlapping_pairs ==
+                        fast.oracle.overlapping_pairs &&
+                    matrix_result.oracle.minimum_distance ==
+                        fast.oracle.minimum_distance,
+                "OpenMP thread matrix changed oracle results");
+    }
+    require(positions_bitwise_equal(omp_matrix[2], omp_matrix[4]) &&
+                omp_matrix[2].counters == omp_matrix[4].counters,
+            "repeated three-thread OpenMP run is not deterministic");
+#ifdef _OPENMP
+    const std::vector<int> requested_thread_counts{1, 2, 3, 0, 3};
+    for (std::size_t index = 0; index < omp_matrix.size(); ++index) {
+        const int requested = requested_thread_counts[index];
+        const int configured =
+            requested > 0 ? requested : omp_max_threads_before;
+        require(omp_matrix[index].threads_used ==
+                    std::min(configured, omp_thread_limit),
+                "OpenMP run did not use the requested bounded team size: requested=" +
+                    std::to_string(requested) +
+                    " configured=" + std::to_string(configured) +
+                    " limit=" + std::to_string(omp_thread_limit) +
+                    " actual=" +
+                    std::to_string(omp_matrix[index].threads_used));
+    }
+    require(omp_get_max_threads() == omp_max_threads_before &&
+                omp_get_dynamic() == omp_dynamic_before,
+            "OpenMP discovery leaked runtime settings into the caller");
+#endif
     require(positions_bitwise_equal(fast, event),
             "fast and event positions are not bitwise identical");
     require(positions_bitwise_equal(fast, event_rebuild),

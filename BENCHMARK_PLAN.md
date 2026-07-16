@@ -40,6 +40,8 @@ Every performance candidate must pass:
 - cell membership and neighbor-completeness tests, including periodic edges and
   corners;
 - exact fixed-seed differential comparison for semantics-preserving variants;
+- known-answer RNG/derived-geometry/checksum tests and OpenMP equality across
+  explicit and runtime-default team sizes without leaking runtime settings;
 - explicit timeout and proposal cap for rejection-heavy initialization and
   relaxation;
 - no output-file collisions between seeds or concurrent runs.

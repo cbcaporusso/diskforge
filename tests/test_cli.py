@@ -97,10 +97,18 @@ COUNTER_KEYS = {
 }
 
 
-def invoke(*arguments: str, timeout: float = 10.0) -> subprocess.CompletedProcess[str]:
+def invoke(
+    *arguments: str,
+    timeout: float = 10.0,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    child_environment = os.environ.copy()
+    if env:
+        child_environment.update(env)
     return subprocess.run(
         [str(PROGRAM), *arguments],
         cwd=ROOT,
+        env=child_environment,
         check=False,
         capture_output=True,
         text=True,
@@ -276,6 +284,72 @@ class CliContractTests(unittest.TestCase):
             ],
         )
         self.assertTrue(all("bitwise_equal=yes" in line for line in lines[-3:]))
+
+    def test_openmp_runtime_profiles_are_reproducible(self) -> None:
+        common = [
+            *MICRO_OPTIONS,
+            "--n",
+            "37",
+            "--seed",
+            "424242",
+            "--json",
+            "--no-output",
+        ]
+        serial = invoke("run", "--engine", "scan-fast", *common)
+        self.assertEqual(serial.returncode, 0, serial.stderr)
+        serial_result = parse_json_lines(serial.stdout)[0]
+
+        profiles = [
+            (
+                0,
+                {"OMP_NUM_THREADS": "1", "OMP_DYNAMIC": "FALSE"},
+                1,
+            ),
+            (
+                0,
+                {"OMP_NUM_THREADS": "3", "OMP_DYNAMIC": "TRUE"},
+                3,
+            ),
+            (
+                2,
+                {
+                    "OMP_NUM_THREADS": "7",
+                    "OMP_DYNAMIC": "FALSE",
+                    "OMP_PROC_BIND": "close",
+                },
+                2,
+            ),
+            (
+                4,
+                {
+                    "OMP_NUM_THREADS": "7",
+                    "OMP_DYNAMIC": "FALSE",
+                    "OMP_PROC_BIND": "spread",
+                    "OMP_PLACES": "threads",
+                    "OMP_SCHEDULE": "dynamic",
+                },
+                4,
+            ),
+        ]
+        for requested_threads, environment, expected_threads in profiles:
+            with self.subTest(
+                requested_threads=requested_threads, environment=environment
+            ):
+                completed = invoke(
+                    "run",
+                    "--engine",
+                    "scan-omp",
+                    *common,
+                    "--threads",
+                    str(requested_threads),
+                    env=environment,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                result = parse_json_lines(completed.stdout)[0]
+                self.assertEqual(result["threads"], expected_threads)
+                self.assertEqual(result["state"], serial_result["state"])
+                self.assertEqual(result["oracle"], serial_result["oracle"])
+                self.assertEqual(result["counters"], serial_result["counters"])
 
     def test_configuration_output_bytes_and_shape(self) -> None:
         with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
