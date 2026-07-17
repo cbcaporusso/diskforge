@@ -127,17 +127,20 @@ The engines are:
   copies.
 - `scan-fast`: the same serial ordering and RNG stream, with squared-distance
   rejection guards, reusable buffers, one scalar radius, dirty-only anchor
-  updates, and precomputed unique 3x3 cell stencils. At and inside the rounded
-  squared-contact threshold it confirms `sqrt(d2) < 2*r`, preserving the
-  source predicate even for tangencies and subnormal products. During
+  updates, and precomputed unique 3x3 cell stencils. Discovery enumerates each
+  unordered within-cell or neighboring-cell pair once, flags both endpoints,
+  and compacts representatives in ascending particle order. At and inside the
+  rounded squared-contact threshold it confirms `sqrt(d2) < 2*r`, preserving
+  the source predicate even for tangencies and subnormal products. During
   relocation it removes a particle once, tests rejected candidate coordinates
   while the particle is absent, and inserts only the accepted candidate; the
   final cell ordering and seeded trajectory remain bitwise identical to
   `scan-legacy`.
-- `scan-omp`: `scan-fast` with only the read-only overlap-discovery scan
-  parallelized. Flags are compacted serially in particle-index order, so thread
-  count does not change relaxation order or the checksum. Small systems can be
-  slower because of OpenMP overhead. On the Ryzen 5 9600X use `--threads 6`;
+- `scan-omp`: `scan-fast` with only the cell-owned overlap-discovery traversal
+  parallelized. Relaxed atomic endpoint flags are compacted serially in
+  particle-index order, so thread count does not change work counters,
+  relaxation order, or the checksum. Small systems can be slower because of
+  OpenMP overhead. On the Ryzen 5 9600X use `--threads 6`;
   letting libgomp use all 12 SMT threads is much slower because this workload
   creates a team at every radius step. Explicit team sizes are scoped to each
   parallel region, and the caller's OpenMP dynamic setting is restored.
@@ -154,7 +157,9 @@ The engines are:
 report candidate/scheduled/valid/stale events, dirty generation bumps, local
 refreshes, rebuilds, dropped entries, peak queue size, and the final queue size.
 `sqrt_calls` includes guarded contact confirmations and event-scheduler
-distance evaluations.
+distance evaluations. These are honest executed-work counters, not model-level
+invariants: `scan-legacy` performs directed scans with early exits, whereas
+`scan-fast` and `scan-omp` test each local unordered discovery pair once.
 
 The test suite locks the seed-42 `mt19937_64` stream and explicit
 integer-to-double conversion with known answers. Dedicated initializer tests

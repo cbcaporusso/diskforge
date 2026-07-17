@@ -78,6 +78,36 @@ void test_grid_stencils() {
         }
         require(cells.validate(points), "grid cell list failed validation");
 
+        std::vector<std::pair<int, int>> pairs;
+        for (std::size_t cell = 0; cell < cells.cell_count(); ++cell) {
+            cells.for_each_unordered_neighbor_pair_owned_by_cell(
+                static_cast<int>(cell), [&](int first, int second) {
+                    pairs.emplace_back(
+                        std::min(first, second), std::max(first, second));
+                });
+        }
+        std::sort(pairs.begin(), pairs.end());
+        require(std::adjacent_find(pairs.begin(), pairs.end()) == pairs.end(),
+                "unordered cell traversal returned a duplicate pair");
+        std::vector<std::pair<int, int>> expected_pairs;
+        for (int first = 0; first < static_cast<int>(count); ++first) {
+            const int first_x = first % cells_per_axis;
+            const int first_y = first / cells_per_axis;
+            for (int second = first + 1;
+                 second < static_cast<int>(count); ++second) {
+                const int second_x = second % cells_per_axis;
+                const int second_y = second / cells_per_axis;
+                const int raw_x = std::abs(second_x - first_x);
+                const int raw_y = std::abs(second_y - first_y);
+                if (std::min(raw_x, cells_per_axis - raw_x) <= 1 &&
+                    std::min(raw_y, cells_per_axis - raw_y) <= 1) {
+                    expected_pairs.emplace_back(first, second);
+                }
+            }
+        }
+        require(pairs == expected_pairs,
+                "unordered cell traversal is incomplete or contains a remote pair");
+
         for (int y = 0; y < cells_per_axis; ++y) {
             for (int x = 0; x < cells_per_axis; ++x) {
                 const int particle = y * cells_per_axis + x;
@@ -243,6 +273,14 @@ void test_move_between_cells_and_high_occupancy() {
     crowded.gather_neighbors(0, crowded_neighbors);
     require(crowded_neighbors.size() == static_cast<std::size_t>(count),
             "high-occupancy cell lost a particle");
+    std::size_t crowded_pairs = 0;
+    for (std::size_t cell = 0; cell < crowded.cell_count(); ++cell) {
+        crowded.for_each_unordered_neighbor_pair_owned_by_cell(
+            static_cast<int>(cell), [&](int, int) { ++crowded_pairs; });
+    }
+    require(crowded_pairs ==
+                static_cast<std::size_t>(count * (count - 1) / 2),
+            "high-occupancy unordered traversal did not visit each pair once");
     require(crowded.validate(crowded_points),
             "high-occupancy cell failed validation");
 }
@@ -261,6 +299,18 @@ void test_validation_and_transactional_failures() {
     require_throws<std::out_of_range>(
         [&] { cells.gather_cell_neighbors(16, invalid_neighbors); },
         "out-of-range cell-neighbor query was accepted");
+    require_throws<std::out_of_range>(
+        [&] {
+            cells.for_each_unordered_neighbor_pair_owned_by_cell(
+                -1, [](int, int) {});
+        },
+        "negative unordered-pair owner cell was accepted");
+    require_throws<std::out_of_range>(
+        [&] {
+            cells.for_each_unordered_neighbor_pair_owned_by_cell(
+                static_cast<int>(cells.cell_count()), [](int, int) {});
+        },
+        "out-of-range unordered-pair owner cell was accepted");
 
     require_throws<std::logic_error>(
         [&] { cells.add(0, points[0]); }, "duplicate add was accepted");

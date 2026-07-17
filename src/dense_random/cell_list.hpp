@@ -15,6 +15,7 @@ class PeriodicCellList {
     PeriodicCellList(double box, double interaction_cutoff, std::size_t particle_count);
 
     int cells_per_axis() const;
+    std::size_t cell_count() const;
     double cell_size() const;
     bool contains(int particle) const;
     int cell_for_point(const Point& point) const;
@@ -63,6 +64,42 @@ class PeriodicCellList {
             }
         }
         return true;
+    }
+
+    template <typename Visitor>
+    void for_each_unordered_neighbor_pair_owned_by_cell(
+        int cell, Visitor&& visitor) const {
+        if (cell < 0 ||
+            static_cast<std::size_t>(cell) >= members_.size()) {
+            throw std::out_of_range(
+                "unordered-pair owner cell index is out of range");
+        }
+
+        const std::size_t cell_index = static_cast<std::size_t>(cell);
+        const auto& occupants = members_[cell_index];
+        for (std::size_t first = 0; first < occupants.size(); ++first) {
+            for (std::size_t second = first + 1;
+                 second < occupants.size(); ++second) {
+                visitor(occupants[first], occupants[second]);
+            }
+        }
+
+        const auto& neighbor_cells = neighbor_cells_[cell_index];
+        const int neighbor_cell_count = neighbor_cell_counts_[cell_index];
+        for (int neighbor_index = 0;
+             neighbor_index < neighbor_cell_count; ++neighbor_index) {
+            const int neighbor_cell = neighbor_cells[neighbor_index];
+            if (neighbor_cell <= cell) {
+                continue;
+            }
+            const auto& neighbors =
+                members_[static_cast<std::size_t>(neighbor_cell)];
+            for (const int particle : occupants) {
+                for (const int neighbor : neighbors) {
+                    visitor(particle, neighbor);
+                }
+            }
+        }
     }
 
     bool validate(const std::vector<Point>& points) const;

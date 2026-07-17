@@ -201,18 +201,6 @@ bool has_overlap_legacy(const SimulationState& state,
     return false;
 }
 
-bool has_overlap_fast(const SimulationState& state,
-                      int particle,
-                      Counters& counters,
-                      std::uint64_t& phase_distance_checks) {
-    std::uint64_t checks = 0;
-    const bool overlap = has_strict_overlap(state.points, state.cells, particle, state.radius,
-                                            state.box, checks, &counters.sqrt_calls);
-    counters.distance_checks += checks;
-    phase_distance_checks += checks;
-    return overlap;
-}
-
 bool has_overlap_at_point_fast(const SimulationState& state,
                                const Point& candidate,
                                const std::vector<int>& neighbors,
@@ -249,10 +237,32 @@ void discover_overlaps_fast(const SimulationState& state,
                             Workspace& workspace,
                             Counters& counters) {
     workspace.representatives.clear();
-    for (std::size_t particle = 0; particle < state.points.size(); ++particle) {
-        ++counters.overlap_particle_scans;
-        if (has_overlap_fast(state, static_cast<int>(particle), counters,
-                             counters.discovery_distance_checks)) {
+    std::fill(workspace.overlap_flags.begin(), workspace.overlap_flags.end(), 0);
+    const double diameter = state.radius + state.radius;
+    std::uint64_t distance_checks = 0;
+    std::uint64_t sqrt_calls = 0;
+    for (std::size_t cell = 0; cell < state.cells.cell_count(); ++cell) {
+        state.cells.for_each_unordered_neighbor_pair_owned_by_cell(
+            static_cast<int>(cell), [&](int particle, int neighbor) {
+                ++distance_checks;
+                if (strict_overlap_from_squared(
+                        squared_distance(
+                            state.points[static_cast<std::size_t>(particle)],
+                            state.points[static_cast<std::size_t>(neighbor)],
+                            state.box),
+                        diameter, &sqrt_calls)) [[unlikely]] {
+                    workspace.overlap_flags[
+                        static_cast<std::size_t>(particle)] = 1;
+                    workspace.overlap_flags[static_cast<std::size_t>(neighbor)] = 1;
+                }
+            });
+    }
+    counters.overlap_particle_scans += state.points.size();
+    counters.distance_checks += distance_checks;
+    counters.discovery_distance_checks += distance_checks;
+    counters.sqrt_calls += sqrt_calls;
+    for (std::size_t particle = 0; particle < workspace.overlap_flags.size(); ++particle) {
+        if (workspace.overlap_flags[particle] != 0) {
             workspace.representatives.push_back(static_cast<int>(particle));
         }
     }
@@ -268,6 +278,7 @@ int discover_overlaps_omp(const SimulationState& state,
     std::uint64_t distance_checks = 0;
     std::uint64_t sqrt_calls = 0;
     int threads_used = 1;
+    const double diameter = state.radius + state.radius;
 
 #ifdef _OPENMP
     static const int runtime_default_team_size = omp_get_max_threads();
@@ -280,31 +291,47 @@ int discover_overlaps_omp(const SimulationState& state,
 #pragma omp single
         { threads_used = omp_get_num_threads(); }
 #pragma omp for schedule(static)
-        for (std::ptrdiff_t particle = 0;
-             particle < static_cast<std::ptrdiff_t>(state.points.size()); ++particle) {
-            std::uint64_t local_checks = 0;
-            std::uint64_t local_sqrt_calls = 0;
-            workspace.overlap_flags[static_cast<std::size_t>(particle)] =
-                static_cast<unsigned char>(
-                    has_strict_overlap(state.points, state.cells, static_cast<int>(particle),
-                                       state.radius, state.box, local_checks,
-                                       &local_sqrt_calls));
-            distance_checks += local_checks;
-            sqrt_calls += local_sqrt_calls;
+        for (std::ptrdiff_t cell = 0;
+             cell < static_cast<std::ptrdiff_t>(state.cells.cell_count()); ++cell) {
+            state.cells.for_each_unordered_neighbor_pair_owned_by_cell(
+                static_cast<int>(cell), [&](int particle, int neighbor) {
+                    ++distance_checks;
+                    if (strict_overlap_from_squared(
+                            squared_distance(
+                                state.points[static_cast<std::size_t>(particle)],
+                                state.points[static_cast<std::size_t>(neighbor)],
+                                state.box),
+                            diameter, &sqrt_calls)) [[unlikely]] {
+                        std::atomic_ref<unsigned char>(
+                            workspace.overlap_flags[
+                                static_cast<std::size_t>(particle)])
+                            .store(1, std::memory_order_relaxed);
+                        std::atomic_ref<unsigned char>(
+                            workspace.overlap_flags[
+                                static_cast<std::size_t>(neighbor)])
+                            .store(1, std::memory_order_relaxed);
+                    }
+                });
         }
     }
     omp_set_dynamic(previous_dynamic);
 #else
     (void)requested_threads;
-    for (std::size_t particle = 0; particle < state.points.size(); ++particle) {
-        std::uint64_t local_checks = 0;
-        std::uint64_t local_sqrt_calls = 0;
-        workspace.overlap_flags[particle] = static_cast<unsigned char>(
-            has_strict_overlap(state.points, state.cells, static_cast<int>(particle),
-                               state.radius, state.box, local_checks,
-                               &local_sqrt_calls));
-        distance_checks += local_checks;
-        sqrt_calls += local_sqrt_calls;
+    for (std::size_t cell = 0; cell < state.cells.cell_count(); ++cell) {
+        state.cells.for_each_unordered_neighbor_pair_owned_by_cell(
+            static_cast<int>(cell), [&](int particle, int neighbor) {
+                ++distance_checks;
+                if (strict_overlap_from_squared(
+                        squared_distance(
+                            state.points[static_cast<std::size_t>(particle)],
+                            state.points[static_cast<std::size_t>(neighbor)],
+                            state.box),
+                        diameter, &sqrt_calls)) [[unlikely]] {
+                    workspace.overlap_flags[
+                        static_cast<std::size_t>(particle)] = 1;
+                    workspace.overlap_flags[static_cast<std::size_t>(neighbor)] = 1;
+                }
+            });
     }
 #endif
 

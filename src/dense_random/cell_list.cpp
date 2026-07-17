@@ -43,6 +43,10 @@ int PeriodicCellList::cells_per_axis() const {
     return cells_per_axis_;
 }
 
+std::size_t PeriodicCellList::cell_count() const {
+    return members_.size();
+}
+
 double PeriodicCellList::cell_size() const {
     return cell_size_;
 }
