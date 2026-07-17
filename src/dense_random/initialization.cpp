@@ -42,10 +42,12 @@ void validate_initialized_state(const std::vector<Point>& points,
             std::string("cell-list invariant failed after ") +
             std::string(initializer) + " initialization");
     }
+    const StrictOverlapCutoff cutoff =
+        make_strict_overlap_cutoff(radius + radius);
     std::uint64_t distance_checks = 0;
     for (std::size_t particle = 0; particle < points.size(); ++particle) {
         if (has_strict_overlap(
-                points, cells, static_cast<int>(particle), radius, box,
+                points, cells, static_cast<int>(particle), cutoff, box,
                 distance_checks)) {
             throw std::logic_error(
                 std::string(initializer) +
@@ -60,6 +62,8 @@ InitialConfiguration initialize_lattice_mc(const Parameters& parameters) {
     const double radius = initial_radius(parameters, box);
     validate_periodic_disk_geometry(radius, box, "lattice-MC");
     const double diameter = 2.0 * radius;
+    const StrictOverlapCutoff cutoff =
+        make_strict_overlap_cutoff(diameter);
     const std::size_t columns =
         static_cast<std::size_t>(std::ceil(std::sqrt(static_cast<double>(
             parameters.particle_count))));
@@ -109,7 +113,7 @@ InitialConfiguration initialize_lattice_mc(const Parameters& parameters) {
                            box);
             cells.add(static_cast<int>(particle), points[particle]);
 
-            if (has_strict_overlap(points, cells, static_cast<int>(particle), radius, box,
+            if (has_strict_overlap(points, cells, static_cast<int>(particle), cutoff, box,
                                    stats.distance_checks)) {
                 cells.remove(static_cast<int>(particle));
                 points[particle] = previous;
@@ -132,6 +136,8 @@ InitialConfiguration initialize_rsa(const Parameters& parameters) {
     const double box = box_length(parameters);
     const double radius = initial_radius(parameters, box);
     validate_periodic_disk_geometry(radius, box, "RSA");
+    const StrictOverlapCutoff cutoff =
+        make_strict_overlap_cutoff(radius + radius);
     std::vector<Point> points(parameters.particle_count);
     PeriodicCellList cells(box, 2.0 * parameters.final_radius, parameters.particle_count);
     ReproducibleRng rng(parameters.seed);
@@ -143,7 +149,7 @@ InitialConfiguration initialize_rsa(const Parameters& parameters) {
             ++stats.trials;
             points[particle] = {rng.unit() * box, rng.unit() * box};
             cells.add(static_cast<int>(particle), points[particle]);
-            if (!has_strict_overlap(points, cells, static_cast<int>(particle), radius, box,
+            if (!has_strict_overlap(points, cells, static_cast<int>(particle), cutoff, box,
                                     stats.distance_checks)) {
                 ++stats.accepted;
                 placed = true;

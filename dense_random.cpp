@@ -204,15 +204,15 @@ bool has_overlap_legacy(const SimulationState& state,
 bool has_overlap_at_point_fast(const SimulationState& state,
                                const Point& candidate,
                                const std::vector<int>& neighbors,
+                               StrictOverlapCutoff cutoff,
                                Counters& counters) {
-    const double diameter = state.radius + state.radius;
     for (const int neighbor : neighbors) {
         ++counters.distance_checks;
         ++counters.relaxation_distance_checks;
         if (strict_overlap_from_squared(
                 squared_distance(candidate, state.points[static_cast<std::size_t>(neighbor)],
                                  state.box),
-                diameter, &counters.sqrt_calls)) {
+                cutoff)) {
             return true;
         }
     }
@@ -235,12 +235,11 @@ void discover_overlaps_legacy(const SimulationState& state,
 
 void discover_overlaps_fast(const SimulationState& state,
                             Workspace& workspace,
+                            StrictOverlapCutoff cutoff,
                             Counters& counters) {
     workspace.representatives.clear();
     std::fill(workspace.overlap_flags.begin(), workspace.overlap_flags.end(), 0);
-    const double diameter = state.radius + state.radius;
     std::uint64_t distance_checks = 0;
-    std::uint64_t sqrt_calls = 0;
     for (std::size_t cell = 0; cell < state.cells.cell_count(); ++cell) {
         state.cells.for_each_unordered_neighbor_pair_owned_by_cell(
             static_cast<int>(cell), [&](int particle, int neighbor) {
@@ -250,7 +249,7 @@ void discover_overlaps_fast(const SimulationState& state,
                             state.points[static_cast<std::size_t>(particle)],
                             state.points[static_cast<std::size_t>(neighbor)],
                             state.box),
-                        diameter, &sqrt_calls)) [[unlikely]] {
+                        cutoff)) [[unlikely]] {
                     workspace.overlap_flags[
                         static_cast<std::size_t>(particle)] = 1;
                     workspace.overlap_flags[static_cast<std::size_t>(neighbor)] = 1;
@@ -260,7 +259,6 @@ void discover_overlaps_fast(const SimulationState& state,
     counters.overlap_particle_scans += state.points.size();
     counters.distance_checks += distance_checks;
     counters.discovery_distance_checks += distance_checks;
-    counters.sqrt_calls += sqrt_calls;
     for (std::size_t particle = 0; particle < workspace.overlap_flags.size(); ++particle) {
         if (workspace.overlap_flags[particle] != 0) {
             workspace.representatives.push_back(static_cast<int>(particle));
@@ -271,14 +269,13 @@ void discover_overlaps_fast(const SimulationState& state,
 
 int discover_overlaps_omp(const SimulationState& state,
                           Workspace& workspace,
+                          StrictOverlapCutoff cutoff,
                           Counters& counters,
                           int requested_threads) {
     workspace.representatives.clear();
     std::fill(workspace.overlap_flags.begin(), workspace.overlap_flags.end(), 0);
     std::uint64_t distance_checks = 0;
-    std::uint64_t sqrt_calls = 0;
     int threads_used = 1;
-    const double diameter = state.radius + state.radius;
 
 #ifdef _OPENMP
     static const int runtime_default_team_size = omp_get_max_threads();
@@ -286,7 +283,7 @@ int discover_overlaps_omp(const SimulationState& state,
     const int team_size =
         requested_threads > 0 ? requested_threads : runtime_default_team_size;
     omp_set_dynamic(0);
-#pragma omp parallel num_threads(team_size) reduction(+ : distance_checks, sqrt_calls)
+#pragma omp parallel num_threads(team_size) reduction(+ : distance_checks)
     {
 #pragma omp single
         { threads_used = omp_get_num_threads(); }
@@ -301,7 +298,7 @@ int discover_overlaps_omp(const SimulationState& state,
                                 state.points[static_cast<std::size_t>(particle)],
                                 state.points[static_cast<std::size_t>(neighbor)],
                                 state.box),
-                            diameter, &sqrt_calls)) [[unlikely]] {
+                            cutoff)) [[unlikely]] {
                         std::atomic_ref<unsigned char>(
                             workspace.overlap_flags[
                                 static_cast<std::size_t>(particle)])
@@ -326,7 +323,7 @@ int discover_overlaps_omp(const SimulationState& state,
                             state.points[static_cast<std::size_t>(particle)],
                             state.points[static_cast<std::size_t>(neighbor)],
                             state.box),
-                        diameter, &sqrt_calls)) [[unlikely]] {
+                        cutoff)) [[unlikely]] {
                     workspace.overlap_flags[
                         static_cast<std::size_t>(particle)] = 1;
                     workspace.overlap_flags[static_cast<std::size_t>(neighbor)] = 1;
@@ -338,7 +335,6 @@ int discover_overlaps_omp(const SimulationState& state,
     counters.overlap_particle_scans += state.points.size();
     counters.distance_checks += distance_checks;
     counters.discovery_distance_checks += distance_checks;
-    counters.sqrt_calls += sqrt_calls;
     // Serial compaction is the reproducibility boundary: output is always index ordered.
     for (std::size_t particle = 0; particle < workspace.overlap_flags.size(); ++particle) {
         if (workspace.overlap_flags[particle] != 0) {
@@ -383,6 +379,7 @@ void relocate_until_clear_fast(SimulationState& state,
                                ReproducibleRng& rng,
                                const Parameters& parameters,
                                Workspace& workspace,
+                               StrictOverlapCutoff cutoff,
                                Counters& counters) {
     const std::size_t index = static_cast<std::size_t>(particle);
     const double displacement_extent = 2.0 * state.radius;
@@ -404,7 +401,7 @@ void relocate_until_clear_fast(SimulationState& state,
         const std::vector<int>& candidate_neighbors =
             workspace.candidate_neighborhood(state.cells, candidate_cell);
         if (!has_overlap_at_point_fast(
-                state, candidate, candidate_neighbors, counters)) {
+                state, candidate, candidate_neighbors, cutoff, counters)) {
             state.points[index] = candidate;
             state.cells.add(particle, candidate);
             ++counters.cell_additions;
@@ -425,6 +422,7 @@ void relax_representatives(SimulationState& state,
                            ReproducibleRng& rng,
                            const Parameters& parameters,
                            Engine engine,
+                           StrictOverlapCutoff cutoff,
                            Counters& counters) {
     for (const int representative : workspace.representatives) {
         if (engine == Engine::scan_legacy) {
@@ -442,7 +440,8 @@ void relax_representatives(SimulationState& state,
             for (const int particle : workspace.neighbors) {
                 workspace.mark_dirty(particle);
                 relocate_until_clear_fast(
-                    state, particle, rng, parameters, workspace, counters);
+                    state, particle, rng, parameters, workspace, cutoff,
+                    counters);
             }
         }
     }
@@ -541,6 +540,7 @@ class EventCalendar {
     void discover_representatives(const SimulationState& state,
                                   std::size_t step,
                                   Workspace& workspace,
+                                  StrictOverlapCutoff cutoff,
                                   Counters& counters) {
         if (step == 0 || step >= events_at_step_.size()) {
             throw std::out_of_range("event calendar step is out of range");
@@ -553,7 +553,6 @@ class EventCalendar {
         }
         queued_events_ -= bucket.size();
 
-        const double diameter = state.radius + state.radius;
         for (const PairEvent& event : bucket) {
             const std::size_t a = event.a;
             const std::size_t b = event.b;
@@ -566,11 +565,11 @@ class EventCalendar {
 #ifndef NDEBUG
             if (!strict_overlap_from_squared(
                     squared_distance(state.points[a], state.points[b], state.box),
-                    diameter)) {
+                    cutoff)) {
                 throw std::logic_error("live event is not overlapping at its scheduled step");
             }
 #else
-            (void)diameter;
+            (void)cutoff;
 #endif
             endpoint_bits_[a / 64U] |= 1ULL << (a % 64U);
             endpoint_bits_[b / 64U] |= 1ULL << (b % 64U);
@@ -793,11 +792,13 @@ void validate_final_state_fast(const SimulationState& state) {
         throw std::logic_error(
             "final state violates cell-list membership invariants");
     }
+    const StrictOverlapCutoff cutoff =
+        make_strict_overlap_cutoff(state.radius + state.radius);
     std::uint64_t distance_checks = 0;
     for (std::size_t particle = 0; particle < state.points.size(); ++particle) {
         if (has_strict_overlap(
                 state.points, state.cells, static_cast<int>(particle),
-                state.radius, state.box, distance_checks)) {
+                cutoff, state.box, distance_checks)) {
             throw std::logic_error(
                 "final state contains an overlap under the source predicate");
         }
@@ -837,7 +838,11 @@ RunResult run_engine(const InitialConfiguration& initial,
             ++counters.compression_steps;
 
             const auto discovery_start = Clock::now();
-            calendar.discover_representatives(state, step, workspace, counters);
+            const StrictOverlapCutoff cutoff =
+                make_strict_overlap_cutoff(
+                    state.radius + state.radius, &counters.sqrt_calls);
+            calendar.discover_representatives(
+                state, step, workspace, cutoff, counters);
             discovery_seconds +=
                 std::chrono::duration<double>(Clock::now() - discovery_start).count();
             if (verification != StepVerification::none) [[unlikely]] {
@@ -846,7 +851,8 @@ RunResult run_engine(const InitialConfiguration& initial,
             }
 
             const auto relaxation_start = Clock::now();
-            relax_representatives(state, workspace, rng, parameters, engine, counters);
+            relax_representatives(
+                state, workspace, rng, parameters, engine, cutoff, counters);
             relaxation_seconds +=
                 std::chrono::duration<double>(Clock::now() - relaxation_start).count();
             if (verification == StepVerification::discovery_and_clear) [[unlikely]] {
@@ -875,15 +881,22 @@ RunResult run_engine(const InitialConfiguration& initial,
             ++counters.compression_steps;
 
             const auto discovery_start = Clock::now();
+            StrictOverlapCutoff cutoff;
             if (engine == Engine::scan_legacy) {
                 std::fill(state.legacy_radii.begin(), state.legacy_radii.end(), state.radius);
                 counters.radius_writes += state.legacy_radii.size();
                 discover_overlaps_legacy(state, workspace, counters);
-            } else if (engine == Engine::scan_fast) {
-                discover_overlaps_fast(state, workspace, counters);
             } else {
-                threads_used =
-                    discover_overlaps_omp(state, workspace, counters, parameters.threads);
+                cutoff = make_strict_overlap_cutoff(
+                    state.radius + state.radius, &counters.sqrt_calls);
+                if (engine == Engine::scan_fast) {
+                    discover_overlaps_fast(
+                        state, workspace, cutoff, counters);
+                } else {
+                    threads_used = discover_overlaps_omp(
+                        state, workspace, cutoff, counters,
+                        parameters.threads);
+                }
             }
             discovery_seconds +=
                 std::chrono::duration<double>(Clock::now() - discovery_start).count();
@@ -895,7 +908,8 @@ RunResult run_engine(const InitialConfiguration& initial,
             }
 
             const auto relaxation_start = Clock::now();
-            relax_representatives(state, workspace, rng, parameters, engine, counters);
+            relax_representatives(
+                state, workspace, rng, parameters, engine, cutoff, counters);
 
             if (engine == Engine::scan_legacy) {
                 state.anchors = state.points;
@@ -1434,10 +1448,19 @@ int self_test() {
             "repeated fast run is not deterministic");
     require(legacy.counters.sqrt_calls > 0 && legacy.counters.temporary_vectors > 0,
             "legacy path did not exercise sqrt/allocation baseline");
-    require(fast.counters.sqrt_calls > 0 &&
+    require(fast.counters.sqrt_calls >= fast.counters.compression_steps &&
+                fast.counters.sqrt_calls <=
+                    2U * fast.counters.compression_steps &&
                 fast.counters.sqrt_calls < legacy.counters.sqrt_calls &&
                 fast.counters.temporary_vectors == 0,
-            "fast path did not reduce guarded sqrt calls and temporary allocations");
+            "fast path did not cache one exact contact cutoff per step");
+    require(event.counters.sqrt_calls >=
+                    event.counters.scheduler_distance_checks +
+                        event.counters.compression_steps &&
+                event.counters.sqrt_calls <=
+                    event.counters.scheduler_distance_checks +
+                        2U * event.counters.compression_steps,
+            "event path did not separate scheduler sqrt calls from cached cutoffs");
     require(legacy.counters.anchor_writes ==
                 legacy.counters.compression_steps * parameters.particle_count,
             "legacy did not refresh every anchor");

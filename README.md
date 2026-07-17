@@ -95,7 +95,7 @@ PARITY_BASELINE=/path/to/pre-refactor/dense_random make parity
 
 It randomizes adjacent baseline/candidate order for every engine, seed, and
 repeat; requires exact state, oracle, and work-counter equality (apart from the
-documented `sqrt_calls` instrumentation change); retains child failures; and
+explicitly ignored `sqrt_calls` work counter); retains child failures; and
 reports seed-clustered confidence intervals for compression, accounted total,
 and observed process wall time. The default engineering no-regression gate
 requires the lower 95% confidence bound for baseline/candidate time to be at
@@ -129,11 +129,12 @@ The engines are:
   rejection guards, reusable buffers, one scalar radius, dirty-only anchor
   updates, and precomputed unique 3x3 cell stencils. Discovery enumerates each
   unordered within-cell or neighboring-cell pair once, flags both endpoints,
-  and compacts representatives in ascending particle order. At and inside the
-  rounded squared-contact threshold it confirms `sqrt(d2) < 2*r`, preserving
-  the source predicate even for tangencies and subnormal products. During
-  relocation it removes a particle once, tests rejected candidate coordinates
-  while the particle is absent, and inserts only the accepted candidate; the
+  and compacts representatives in ascending particle order. Once per radius it
+  locates the first squared value for which `sqrt(d2) < 2*r` is false, then
+  reuses that exact cutoff for pair tests. This preserves the source predicate
+  even for tangencies, subnormal products, and squared-threshold overflow.
+  During relocation it removes a particle once, tests rejected candidate
+  coordinates while the particle is absent, and inserts only the accepted candidate; the
   final cell ordering and seeded trajectory remain bitwise identical to
   `scan-legacy`.
 - `scan-omp`: `scan-fast` with only the cell-owned overlap-discovery traversal
@@ -156,10 +157,12 @@ The engines are:
 `relaxation_distance_checks`, and `scheduler_distance_checks`. Event runs also
 report candidate/scheduled/valid/stale events, dirty generation bumps, local
 refreshes, rebuilds, dropped entries, peak queue size, and the final queue size.
-`sqrt_calls` includes guarded contact confirmations and event-scheduler
-distance evaluations. These are honest executed-work counters, not model-level
-invariants: `scan-legacy` performs directed scans with early exits, whereas
-`scan-fast` and `scan-omp` test each local unordered discovery pair once.
+`sqrt_calls` counts legacy contact confirmations, event-scheduler distance
+evaluations, and the one or two source square roots used by optimized engines
+to construct each radius cutoff. These are honest
+executed-work counters, not model-level invariants: `scan-legacy` performs
+directed scans with early exits, whereas `scan-fast` and `scan-omp` test each
+local unordered discovery pair once.
 
 The test suite locks the seed-42 `mt19937_64` stream and explicit
 integer-to-double conversion with known answers. Dedicated initializer tests
