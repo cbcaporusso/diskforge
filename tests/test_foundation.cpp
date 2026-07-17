@@ -154,6 +154,98 @@ void test_contact_guard() {
                                std::numeric_limits<double>::infinity()),
                 diameter),
             "squared rejection guard accepted a separated pair");
+
+    std::uint64_t cutoff_sqrt_calls = 0;
+    const dense_random::StrictOverlapCutoff cutoff =
+        dense_random::make_strict_overlap_cutoff(
+            diameter, &cutoff_sqrt_calls);
+    require(cutoff_sqrt_calls == 1 &&
+                cutoff.first_nonoverlap_squared == distance_squared,
+            "known contact transition produced the wrong cached cutoff");
+    require(!dense_random::strict_overlap_from_squared(
+                distance_squared, cutoff) &&
+                dense_random::strict_overlap_from_squared(
+                    std::nextafter(distance_squared, 0.0), cutoff) &&
+                cutoff_sqrt_calls == 1,
+            "cached cutoff changed the strict contact boundary");
+
+    const double tiny_diameter = 0x1.8p-538;
+    const double unsafe_squared =
+        std::nextafter(tiny_diameter, 0.0) *
+        std::nextafter(tiny_diameter, 0.0);
+    const auto tiny_cutoff =
+        dense_random::make_strict_overlap_cutoff(tiny_diameter);
+    require(!dense_random::strict_overlap_from_squared(
+                unsafe_squared, tiny_cutoff) &&
+                !(std::sqrt(unsafe_squared) < tiny_diameter),
+            "cached cutoff mishandled a subnormal square");
+
+    const double overflow_diameter = 0x1p+512;
+    const auto overflow_cutoff =
+        dense_random::make_strict_overlap_cutoff(overflow_diameter);
+    require(dense_random::strict_overlap_from_squared(
+                std::numeric_limits<double>::max(), overflow_cutoff) &&
+                !dense_random::strict_overlap_from_squared(
+                    std::numeric_limits<double>::infinity(),
+                    overflow_cutoff),
+            "cached cutoff mishandled squared overflow");
+
+    const auto zero_cutoff =
+        dense_random::make_strict_overlap_cutoff(0.0);
+    const auto negative_cutoff =
+        dense_random::make_strict_overlap_cutoff(-1.0);
+    const auto nan_cutoff = dense_random::make_strict_overlap_cutoff(
+        std::numeric_limits<double>::quiet_NaN());
+    require(!dense_random::strict_overlap_from_squared(0.0, zero_cutoff) &&
+                !dense_random::strict_overlap_from_squared(
+                    0.0, negative_cutoff) &&
+                !dense_random::strict_overlap_from_squared(0.0, nan_cutoff) &&
+                !dense_random::strict_overlap_from_squared(-1.0, cutoff) &&
+                !dense_random::strict_overlap_from_squared(
+                    std::numeric_limits<double>::quiet_NaN(), cutoff),
+            "cached cutoff changed defensive nonphysical-input semantics");
+}
+
+void test_cached_contact_cutoff_fuzz() {
+    std::uint64_t state = 0x9e3779b97f4a7c15ULL;
+    const auto next_bits = [&state]() {
+        state ^= state >> 12U;
+        state ^= state << 25U;
+        state ^= state >> 27U;
+        return state * 0x2545f4914f6cdd1dULL;
+    };
+
+    for (std::size_t sample = 0; sample < 100000; ++sample) {
+        const double diameter = std::bit_cast<double>(
+            next_bits() & 0x7fffffffffffffffULL);
+        const auto cutoff =
+            dense_random::make_strict_overlap_cutoff(diameter);
+        const double rounded_square = diameter * diameter;
+        const double previous_square =
+            std::nextafter(rounded_square, 0.0);
+        const std::array<double, 8> distances{
+            0.0,
+            std::numeric_limits<double>::denorm_min(),
+            std::nextafter(previous_square, 0.0),
+            previous_square,
+            rounded_square,
+            std::nextafter(
+                rounded_square,
+                std::numeric_limits<double>::infinity()),
+            std::numeric_limits<double>::max(),
+            std::bit_cast<double>(
+                next_bits() & 0x7fffffffffffffffULL),
+        };
+        for (const double distance_squared : distances) {
+            const bool source =
+                std::sqrt(distance_squared) < diameter;
+            const bool cached =
+                dense_random::strict_overlap_from_squared(
+                    distance_squared, cutoff);
+            require(source == cached,
+                    "cached cutoff differs from sqrt source predicate");
+        }
+    }
 }
 
 void test_parameter_contract() {
@@ -259,6 +351,7 @@ int main() {
         test_rng_known_answers();
         test_periodic_geometry();
         test_contact_guard();
+        test_cached_contact_cutoff_fuzz();
         test_parameter_contract();
         test_compression_schedule_progress();
         std::cout << "FOUNDATION_TEST PASS\n";

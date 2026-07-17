@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 #include <random>
 #include <stdexcept>
@@ -191,6 +192,51 @@ inline bool strict_overlap_from_squared(double distance_squared,
         ++*sqrt_calls;
     }
     return std::sqrt(distance_squared) < diameter;
+}
+
+struct StrictOverlapCutoff {
+    double first_nonoverlap_squared = 0.0;
+};
+
+inline StrictOverlapCutoff make_strict_overlap_cutoff(
+    double diameter,
+    std::uint64_t* sqrt_calls = nullptr) {
+    if (!(diameter > 0.0)) {
+        return {};
+    }
+
+    const auto source_predicate = [diameter, sqrt_calls](double value) {
+        if (sqrt_calls != nullptr) {
+            ++*sqrt_calls;
+        }
+        return std::sqrt(value) < diameter;
+    };
+    const double rounded_square = diameter * diameter;
+    const double previous_square =
+        std::nextafter(rounded_square, 0.0);
+
+    // Under binary64 round-to-nearest, the first value whose square root is
+    // not strictly below diameter is one of pred(D*D), D*D, or succ(D*D).
+    // Probe that transition once per diameter instead of calling sqrt for
+    // every pair.
+    if (!source_predicate(previous_square)) {
+        return {previous_square};
+    }
+    if (previous_square == rounded_square ||
+        source_predicate(rounded_square)) {
+        return {
+            std::nextafter(
+                rounded_square,
+                std::numeric_limits<double>::infinity())};
+    }
+    return {rounded_square};
+}
+
+inline bool strict_overlap_from_squared(
+    double distance_squared,
+    StrictOverlapCutoff cutoff) noexcept {
+    return distance_squared >= 0.0 &&
+           distance_squared < cutoff.first_nonoverlap_squared;
 }
 
 }  // namespace dense_random
