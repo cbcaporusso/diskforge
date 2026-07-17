@@ -23,7 +23,10 @@ DEFAULT_TEMPLATE = (
 )
 
 
-def stable_result(result: Mapping[str, Any]) -> dict[str, Any]:
+def stable_result(
+    result: Mapping[str, Any],
+    ignored_counters: Sequence[str] = ("sqrt_calls",),
+) -> dict[str, Any]:
     """Return every non-timing result field used for exact parity gating."""
 
     normalized = copy.deepcopy(dict(result))
@@ -31,9 +34,8 @@ def stable_result(result: Mapping[str, Any]) -> dict[str, Any]:
     normalized.pop("comparison", None)
     counters = normalized.get("counters")
     if isinstance(counters, dict):
-        # c29e413 predates strict-contact sqrt instrumentation. The trajectory,
-        # work ordering, and all other counters remain exact across that change.
-        counters.pop("sqrt_calls", None)
+        for counter in ignored_counters:
+            counters.pop(counter, None)
     return normalized
 
 
@@ -130,6 +132,7 @@ def compare_pair(
     block: Mapping[str, Any],
     baseline: Mapping[str, Any],
     candidate: Mapping[str, Any],
+    ignored_counters: Sequence[str],
 ) -> dict[str, Any]:
     pair: dict[str, Any] = {
         "block_index": block["block_index"],
@@ -152,8 +155,8 @@ def compare_pair(
             pair["status"] = "matched_failure"
         return pair
 
-    baseline_result = stable_result(baseline["result"])
-    candidate_result = stable_result(candidate["result"])
+    baseline_result = stable_result(baseline["result"], ignored_counters)
+    candidate_result = stable_result(candidate["result"], ignored_counters)
     differences = differing_paths(baseline_result, candidate_result)
     pair["differing_paths"] = differences[:50]
     pair["equivalent"] = not differences
@@ -274,12 +277,14 @@ def markdown_report(report: Mapping[str, Any]) -> str:
                 f"{benchmark.format_number(summary['median'], 5)} | "
                 f"{'PASS' if summary['no_regression'] else 'FAIL'} |"
             )
+    ignored_counters = ", ".join(
+        f"`counters.{counter}`" for counter in config["ignored_counters"])
     lines.extend(
         [
             "",
-            "Exact comparison removes timing fields and the intentionally added "
-            "`counters.sqrt_calls` instrumentation; all remaining state, oracle, "
-            "and counter fields must match.",
+            "Exact comparison removes timing fields and these explicitly ignored "
+            f"work counters: {ignored_counters}. All remaining state, oracle, and "
+            "counter fields must match.",
         ]
     )
     return "\n".join(lines) + "\n"
@@ -302,6 +307,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--bootstrap-seed", type=int, default=20260716)
     parser.add_argument("--bootstrap-samples", type=int, default=10000)
     parser.add_argument("--parity-threshold", type=float, default=0.95)
+    parser.add_argument(
+        "--ignore-counter",
+        action="append",
+        dest="ignored_counters",
+        default=["sqrt_calls"],
+        metavar="NAME",
+        help=(
+            "counter omitted from exact comparison; repeatable "
+            "(default: sqrt_calls)"
+        ),
+    )
     parser.add_argument("--command-template", default=DEFAULT_TEMPLATE)
     parser.add_argument("--compiler-command", default="g++")
     parser.add_argument("--json-out")
@@ -321,6 +337,11 @@ def run_self_test() -> None:
     second["timing_seconds"]["compression"] = 2.0
     second["counters"]["sqrt_calls"] = 99
     assert stable_result(first) == stable_result(second)
+    second["counters"]["distance_checks"] = 7
+    assert stable_result(first) != stable_result(second)
+    assert stable_result(first, ("sqrt_calls", "distance_checks")) == stable_result(
+        second, ("sqrt_calls", "distance_checks"))
+    second["counters"].pop("distance_checks")
     second["state"]["checksum"] = "0x2"
     assert differing_paths(stable_result(first), stable_result(second)) == [
         "/state/checksum"
@@ -348,6 +369,13 @@ def validate_args(args: argparse.Namespace) -> None:
     if not 0.0 < args.parity_threshold <= 1.0:
         raise benchmark.ConfigurationError(
             "--parity-threshold must be in (0, 1]")
+    if any(
+        not counter or "/" in counter or "." in counter
+        for counter in args.ignored_counters
+    ):
+        raise benchmark.ConfigurationError(
+            "ignored counter names must be nonempty JSON object keys")
+    args.ignored_counters = list(dict.fromkeys(args.ignored_counters))
     benchmark.validate_distinct_output_paths(args.json_out, args.markdown_out)
 
 
@@ -403,7 +431,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             runs.append(record)
         pairs.append(
             compare_pair(
-                block, pair_runs["baseline"], pair_runs["candidate"]))
+                block,
+                pair_runs["baseline"],
+                pair_runs["candidate"],
+                args.ignored_counters,
+            ))
 
     baseline_integrity = benchmark.verify_executable_integrity(
         baseline_machine["binary"])
@@ -444,6 +476,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "bootstrap_seed": args.bootstrap_seed,
             "bootstrap_samples": args.bootstrap_samples,
             "parity_threshold": args.parity_threshold,
+            "ignored_counters": args.ignored_counters,
             "command_template": args.command_template,
         },
         "baseline_machine": baseline_machine,

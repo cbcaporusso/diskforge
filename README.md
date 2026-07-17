@@ -101,6 +101,10 @@ and observed process wall time. The default engineering no-regression gate
 requires the lower 95% confidence bound for baseline/candidate time to be at
 least 0.95 for every metric and engine. Both executables are hashed before and
 after the campaign, and the JSON/Markdown reports are atomically replaced.
+An optimization that deliberately changes measured work may add repeatable
+`--ignore-counter NAME` options; every ignored name is recorded in both reports,
+while state, oracle, and every other counter remain exact. The default ignores
+only `sqrt_calls`, preserving the pre-refactor parity contract.
 
 For custom experiments:
 
