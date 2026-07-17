@@ -951,7 +951,9 @@ RunResult run_engine(const InitialConfiguration& initial,
     result.counters = counters;
     result.verification = verification_stats;
     if (!parameters.skip_oracle) {
-        result.oracle = final_oracle(result.points, result.radius, result.box);
+        result.oracle = final_oracle(
+            result.points, result.radius, result.box,
+            parameters.oracle_threads);
     }
     result.state_checksum = checksum(result.points, result.radius, result.box);
     return result;
@@ -1330,6 +1332,7 @@ int self_test() {
     parameters.mc_step_scale = 0.75;
     parameters.max_trials_per_move = 100000;
     parameters.threads = 4;
+    parameters.oracle_threads = 1;
     validate_parameters(parameters);
 
     const InitialConfiguration initial = initialize(parameters);
@@ -1666,7 +1669,9 @@ int run_command(const Parameters& parameters) {
     const InitialConfiguration initial = initialize(parameters);
     OracleResult initial_oracle;
     if (!parameters.skip_oracle) {
-        initial_oracle = final_oracle(initial.points, initial.radius, initial.box);
+        initial_oracle = final_oracle(
+            initial.points, initial.radius, initial.box,
+            parameters.oracle_threads);
     }
     if (initial_oracle.performed && initial_oracle.overlapping_pairs != 0) {
         throw std::runtime_error("initializer failed the independent O(N^2) oracle");

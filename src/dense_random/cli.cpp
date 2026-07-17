@@ -56,6 +56,7 @@ void print_usage(std::ostream& output) {
         << "  --compression-a X --epsilon-floor X\n"
         << "  --max-trials N --max-steps N\n"
         << "  --threads N                                scan-omp; 0 uses runtime default\n"
+        << "  --oracle-threads N                         O(N^2) oracle; 0 runtime, 1 serial\n"
         << "  --output PATH                              write final coordinates\n"
         << "  --no-output                                clear a preceding output path\n"
         << "  --skip-oracle                              omit O(N^2) validation for timing\n"
@@ -115,6 +116,9 @@ Parameters parse_run_arguments(int argc, char** argv, int first_option) {
                 parse_integer<std::size_t>(take_value(), option);
         } else if (option == "--threads") {
             parameters.threads = parse_integer<int>(take_value(), option);
+        } else if (option == "--oracle-threads") {
+            parameters.oracle_threads =
+                parse_integer<int>(take_value(), option);
         } else if (option == "--output") {
             parameters.output_path = std::string(take_value());
         } else if (option == "--no-output") {

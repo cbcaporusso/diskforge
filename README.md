@@ -36,6 +36,12 @@ fixed, verified-completing seed `42`. Every run prints parseable `INIT`,
 `RESULT`, and `COUNTERS` records. The final checksum covers the ordered
 coordinates, radius, and box. Every completed engine is checked independently
 with an O(N^2), long-double, no-cell-list oracle.
+That oracle uses a deterministic cyclic partition over the OpenMP runtime team
+by default; integer counts and the finite long-double minimum are combined in
+thread-index order. Use `--oracle-threads 1` for the original serial resource
+profile or `--oracle-threads N` for an explicit bound (`0` means the runtime
+default). This setting never changes the simulation engine, trajectory, or
+reported engine thread count.
 
 Add `--json` for one JSON line per engine. Its `timing_seconds` object separates
 `initialization`, `compression`, per-engine state/cell `engine_setup`, overlap

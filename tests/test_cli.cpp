@@ -50,6 +50,7 @@ void test_defaults_and_all_options() {
     require(defaults.particle_count == 4096 && defaults.seed == 42 &&
                 defaults.engine == "event" &&
                 defaults.initializer == Initializer::lattice_mc &&
+                defaults.threads == 0 && defaults.oracle_threads == 0 &&
                 defaults.output_path.empty() && !defaults.json &&
                 !defaults.skip_oracle,
             "CLI default parameter contract differs");
@@ -86,6 +87,8 @@ void test_defaults_and_all_options() {
          "8",
          "--threads",
          "2",
+         "--oracle-threads",
+         "3",
          "--output",
          "configuration.txt",
          "--no-output",
@@ -106,6 +109,7 @@ void test_defaults_and_all_options() {
                 configured.max_trials_per_move == 7 &&
                 configured.max_compression_steps == 8 &&
                 configured.threads == 2 &&
+                configured.oracle_threads == 3 &&
                 configured.output_path.empty() && configured.skip_oracle &&
                 configured.json,
             "CLI option mapping differs");
@@ -139,6 +143,10 @@ void test_exact_failures() {
         [] { (void)parse({"dense_random", "--n", "0"}); },
         "particle count must be in [1, INT_MAX]",
         "semantic validation error differs");
+    require_throws_exact<std::invalid_argument>(
+        [] { (void)parse({"dense_random", "--oracle-threads", "-1"}); },
+        "oracle threads must be nonnegative (zero means runtime default)",
+        "negative oracle thread error differs");
 }
 
 void test_usage_contract() {
@@ -159,6 +167,7 @@ void test_usage_contract() {
         "  --compression-a X --epsilon-floor X\n"
         "  --max-trials N --max-steps N\n"
         "  --threads N                                scan-omp; 0 uses runtime default\n"
+        "  --oracle-threads N                         O(N^2) oracle; 0 runtime, 1 serial\n"
         "  --output PATH                              write final coordinates\n"
         "  --no-output                                clear a preceding output path\n"
         "  --skip-oracle                              omit O(N^2) validation for timing\n"

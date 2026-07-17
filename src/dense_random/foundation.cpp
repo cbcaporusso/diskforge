@@ -78,7 +78,12 @@ void validate_parameters(const Parameters& parameters) {
         throw std::invalid_argument("attempt and step limits must be positive");
     }
     if (parameters.threads < 0) {
-        throw std::invalid_argument("threads must be nonnegative (zero means runtime default)");
+        throw std::invalid_argument(
+            "threads must be nonnegative (zero means runtime default)");
+    }
+    if (parameters.oracle_threads < 0) {
+        throw std::invalid_argument(
+            "oracle threads must be nonnegative (zero means runtime default)");
     }
 }
 

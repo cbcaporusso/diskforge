@@ -16,7 +16,10 @@ struct OracleResult {
     double seconds = 0.0;
 };
 
-OracleResult final_oracle(std::span<const Point> points, double radius, double box);
+OracleResult final_oracle(std::span<const Point> points,
+                          double radius,
+                          double box,
+                          int requested_threads = 1);
 std::uint64_t checksum(std::span<const Point> points, double radius, double box);
 
 }  // namespace dense_random

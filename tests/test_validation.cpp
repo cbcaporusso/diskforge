@@ -9,6 +9,10 @@
 #include <utility>
 #include <vector>
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 namespace {
 
 using dense_random::OracleResult;
@@ -92,6 +96,43 @@ void test_strict_oracle_boundary() {
             "high-precision oracle no longer exposes the rounded source contact");
 }
 
+void test_parallel_oracle_equivalence() {
+    constexpr double box = 17.0;
+    constexpr double radius = 0.2;
+    std::uint64_t state = 0x243f6a8885a308d3ULL;
+    const auto unit = [&state] {
+        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+        return static_cast<double>(state >> 11U) * 0x1.0p-53;
+    };
+    std::vector<Point> points;
+    points.reserve(257);
+    for (std::size_t index = 0; index < 257; ++index) {
+        points.push_back({unit() * box, unit() * box});
+    }
+
+    const OracleResult serial =
+        final_oracle(points, radius, box, 1);
+    for (const int threads : std::vector<int>{2, 3, 4, 0, 3}) {
+        const OracleResult parallel =
+            final_oracle(points, radius, box, threads);
+        require(parallel.performed == serial.performed &&
+                    parallel.pairs_checked == serial.pairs_checked &&
+                    parallel.overlapping_pairs ==
+                        serial.overlapping_pairs &&
+                    parallel.minimum_distance == serial.minimum_distance,
+                "parallel oracle differs from serial long-double scan");
+    }
+
+#ifdef _OPENMP
+    const int dynamic_before = omp_get_dynamic();
+    omp_set_dynamic(1);
+    (void)final_oracle(points, radius, box, 3);
+    require(omp_get_dynamic() == 1,
+            "parallel oracle leaked its dynamic-team setting");
+    omp_set_dynamic(dynamic_before);
+#endif
+}
+
 void test_checksum_contract() {
     const std::vector<Point> points{{0.0, 0.0}, {1.0, 2.0}};
     require(checksum(points, 0.5, 10.0) == 0xb29801d96884d15bULL,
@@ -137,6 +178,9 @@ void test_invalid_oracle_inputs() {
             (void)final_oracle(points, 0.5, 10.0);
         },
         "upper oracle box boundary was accepted");
+    require_throws<std::invalid_argument>(
+        [&] { (void)final_oracle(empty, 0.5, 10.0, -1); },
+        "negative oracle thread count was accepted");
 }
 
 }  // namespace
@@ -145,6 +189,7 @@ int main() {
     try {
         test_oracle_geometry();
         test_strict_oracle_boundary();
+        test_parallel_oracle_equivalence();
         test_checksum_contract();
         test_invalid_oracle_inputs();
         std::cout << "VALIDATION_TEST PASS\n";

@@ -143,6 +143,7 @@ struct Parameters {
     std::size_t max_trials_per_move = 1000000;
     std::size_t max_compression_steps = 1000000;
     int threads = 0;
+    int oracle_threads = 0;
     std::string engine = "event";
     Initializer initializer = Initializer::lattice_mc;
     std::string output_path;

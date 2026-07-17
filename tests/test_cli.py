@@ -227,6 +227,38 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(timing["validation"], 0)
         self.assertEqual(timing["total"], timing["production"])
 
+    def test_parallel_oracle_preserves_exact_results(self) -> None:
+        serial = invoke(
+            "run",
+            "--engine",
+            "event",
+            *MICRO_OPTIONS,
+            "--oracle-threads",
+            "1",
+            "--json",
+            "--no-output",
+        )
+        parallel = invoke(
+            "run",
+            "--engine",
+            "event",
+            *MICRO_OPTIONS,
+            "--oracle-threads",
+            "3",
+            "--json",
+            "--no-output",
+        )
+        self.assertEqual(serial.returncode, 0, serial.stderr)
+        self.assertEqual(parallel.returncode, 0, parallel.stderr)
+        serial_result = parse_json_lines(serial.stdout)[0]
+        parallel_result = parse_json_lines(parallel.stdout)[0]
+        self.assertEqual(parallel_result["state"], serial_result["state"])
+        self.assertEqual(parallel_result["oracle"], serial_result["oracle"])
+        self.assertEqual(
+            parallel_result["counters"], serial_result["counters"])
+        self.assertGreater(
+            parallel_result["timing_seconds"]["validation"], 0)  # type: ignore[index]
+
     def test_all_engines_json_order_and_equivalence(self) -> None:
         completed = invoke("run", "--engine", "all", *MICRO_OPTIONS, "--json")
         self.assertEqual(completed.returncode, 0, completed.stderr)

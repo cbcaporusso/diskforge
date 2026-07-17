@@ -252,6 +252,7 @@ void test_parameter_contract() {
     Parameters parameters;
     require(parameters.particle_count == 4096 && parameters.seed == 42 &&
                 parameters.engine == "event" &&
+                parameters.threads == 0 && parameters.oracle_threads == 0 &&
                 parameters.initializer == Initializer::lattice_mc,
             "default parameter contract differs");
     dense_random::validate_parameters(parameters);
@@ -302,6 +303,11 @@ void test_parameter_contract() {
     require_throws<std::invalid_argument>(
         [&] { (void)dense_random::box_length(parameters); },
         "non-finite derived box was accepted");
+    parameters = Parameters{};
+    parameters.oracle_threads = -1;
+    require_throws<std::invalid_argument>(
+        [&] { dense_random::validate_parameters(parameters); },
+        "negative oracle thread count was accepted");
 }
 
 void test_compression_schedule_progress() {
