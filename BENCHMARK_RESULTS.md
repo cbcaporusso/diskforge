@@ -25,6 +25,110 @@ regression: pre/post geometric-mean compression ratios were 1.008 for
 `scan-fast` and 1.008 for `event` (ratios above one favor the corrected build).
 These short unpinned diagnostics do not replace the primary benchmark below.
 
+## Refactor parity before and after deep optimization
+
+The refactor used a locked executable from commit `c29e413` as its performance
+and numerical baseline:
+
+- baseline SHA-256:
+  `dbc08497f584c58754bd30f37d0d8b059cb066fef2ccc66591f2bf69e0550245`;
+- preoptimization refactor SHA-256:
+  `5786d54a480551a386cd102af370348448d27bd05a3e5962206f02ca564d87fd`;
+- final optimized SHA-256:
+  `a7ea37d942da443d4faaf7eadb824c427ea6e3c02ad3b41aa710f3601cbbbe1a`.
+
+Before any deep optimization, a pinned campaign covered all four engines, 11
+predeclared completing seeds, and three paired repeats. All 132 pairs had
+identical physical state, oracle, and counters apart from the newly introduced
+`sqrt_calls` instrumentation. Every engine passed the predeclared 0.95 lower-CI
+no-regression gate. Baseline/candidate compression ratios were 0.9915
+`scan-legacy`, 0.9952 `scan-fast`, 1.0303 `scan-omp`, and 1.0086 `event`.
+This established performance parity before optimization work began.
+
+After the exact optimizations, the same 11-seed x 3-repeat x 4-engine campaign
+again matched all 132 pairs. The final comparison ignores only three explicitly
+changed work-accounting fields—`sqrt_calls`, `distance_checks`, and
+`discovery_distance_checks`—while requiring exact state, oracle, and every
+other counter:
+
+| Engine | Final compression ratio vs locked baseline (95% CI) | Process-wall ratio (95% CI) |
+|---|---:|---:|
+| `scan-legacy` | **1.0081x** [1.0055, 1.0109] | **1.0078x** [1.0052, 1.0106] |
+| `scan-fast` | **1.1662x** [1.1591, 1.1736] | **1.1624x** [1.1554, 1.1697] |
+| `scan-omp` | **1.0766x** [1.0513, 1.0938] | **1.0729x** [1.0479, 1.0896] |
+| `event` | **1.0935x** [1.0857, 1.1001] | **1.0880x** [1.0804, 1.0943] |
+
+Thus every final engine is demonstrably faster than its own pre-refactor path;
+none merely relies on the 5% engineering tolerance.
+
+A separate oracle-enabled five-seed x two-repeat campaign exercised the full
+default workflow. The parallel deterministic long-double oracle preserved all
+validation results and raised total ratios to 1.249x for
+`scan-legacy`, 2.024x for `scan-fast`, 2.404x for `scan-omp`, and 2.554x for
+`event`. Compression ratios in that campaign agreed with the production-only
+result above.
+
+The final exact optimizations were:
+
+1. cache relocation candidate neighborhoods without changing candidate order;
+2. enumerate each unordered discovery pair once and atomically flag endpoints;
+3. cache the exact guarded squared-contact cutoff once per radius;
+4. parallelize the independent O(N^2) long-double oracle deterministically;
+5. compact event records from 24 to 16 bytes and reclaim consumed buckets;
+6. draw paired displacement components with the same two RNG transitions but
+   one bookkeeping update;
+7. keep cold manifest rendering outside hot-path LTO and use the measured
+   single-partition LTO layout.
+
+Rejected experiments are part of the result: explicit local-counter batching
+regressed `event`/OpenMP, squared event scheduling changed unfavorable code
+layout despite exact states, and a persistent OpenMP team had a poor
+risk/reward balance for the serial-relaxation workload. They were not retained.
+
+## Scientific sensitivity audits
+
+The preparation-memory campaign ran 8 seeds at each of 10 sweep counts from 0
+through 256, for 80/80 validated zero-compression runs. Each run's v2 manifest
+attested the requested sweep/move protocol, `N * sweeps` initialization trials,
+acceptance/RNG statistics, and equality of initial, final, and independently
+recomputed state fingerprints. Coordinate SHA-256 and pre/post executable,
+harness, and helper hashes were also stable.
+
+For the actual rectangular initializer, medians across the eight predeclared
+seeds were:
+
+| MC sweeps | Rectangular Bragg mean power | Peak minus local spectral background | Circular-mean-aligned RMS / diameter | Acceptance fraction |
+|---:|---:|---:|---:|---:|
+| 0 | 1.0000 | 1.0000 | 0.0000 | undefined |
+| 8 (default) | 0.22367 | 0.22342 | 0.35082 | 0.28569 |
+| 32 | 0.009462 | 0.009144 | 0.63036 | 0.27104 |
+| 64 | 0.000478 | 0.000256 | 0.88121 | 0.26621 |
+| 128 | 0.000197 | -0.000167 | 1.23103 | 0.26465 |
+| 256 | 0.000305 | -0.000027 | 1.73712 | 0.26318 |
+
+The independent-uniform reference power at `N=4096` is `1/N = 0.000244`,
+but it is not an interacting-hard-disk null. The local-background contrast is
+therefore the more relevant fixed-mode control. These results show strong
+residual rectangular registry at the default eight sweeps and no resolved
+fixed-grid peak above the local background by 128-256 sweeps. They do not prove
+equilibrium, ergodicity, or independence.
+
+The cap-sensitivity campaign revisited the three seeds censored at the primary
+one-million relocation-trial cap. All 12 scheduled runs had strict,
+machine-classified outcomes and stable binary/harness evidence:
+
+| Seed | Observed minimum-completing-cap bracket | Completed-state fingerprint |
+|---:|---:|---:|
+| 9 | `(1,000,000, 2,000,000]` | `0x68b81cc43c0aeb7e` |
+| 13 | `(10,000,000, +infinity)` | no completion observed |
+| 26 | `(2,000,000, 5,000,000]` | `0xa708f8ef97b97a80` |
+
+All repeated completions at higher caps retained the same fingerprint, and no
+completion-monotonicity contradiction occurred. Thus seeds 9 and 26 were not
+physical failures; they were censored by the computational cap. Any ensemble
+or speedup over only the 27 one-million-cap completers remains explicitly
+conditional on completion.
+
 ## Primary paired result
 
 Speedup is reconstructed-legacy time divided by candidate time. The table shows
@@ -159,6 +263,15 @@ Raw reports used for this summary:
 | Oracle-validation Markdown | `c67989065343180eb06dd6d20addb361d9236fa02d859681da0a84ce56f5c924` |
 | Event-vs-OpenMP JSON | `e82ab38c9fc3b44c750124c513e2aa44e15961ac0f0a2f7d4b897c4019395702` |
 | Event-vs-OpenMP Markdown | `1e48a4b87f969c7f97b0db787ea14b46c8489a87ea588ae364baed32778220e7` |
+| Preoptimization parity JSON | `6efc191471cc5ac77654be84e77cac1681fc6390416e644de08e2151d6381d02` |
+| Preoptimization parity Markdown | `263e8ac404356514302aca6e846d7e8614b27a55576a306a3b8d4b5061aaaa6a` |
+| Final parity JSON | `4fa272042c71dd88ce604849d29ddf80470835b51bf416b23547b30cf98fd281` |
+| Final parity Markdown | `f2d46e597ee9891e8fd46b81bcf8a29302c7163f990c28112276384d4ba964bc` |
+| Final oracle workflow JSON | `0c03a575dcc54c9632605b2c25b4d10873930f7494d37fd6025d89d7c875c6bf` |
+| Final oracle workflow Markdown | `eade3cec67243cb64b09064a7ed84b13e7297bbb74f0dfe8e797e6effa259257` |
+| Lattice-memory JSON | `a6419339034a606bca0c079fc8818b8dca3bf4a82861faacb0ed621f0d28c90d` |
+| Cap-sensitivity JSON | `7ef8f7a2d8fdec795abb09e9dec487acf85e8a6d446f0fa37cd8f816a7f3e443` |
 
-The raw artifacts were generated under `/tmp`; rerunning the commands above
-recreates workspace-local reports with the same harness configuration.
+The final parity and scientific-audit artifacts were written under the ignored
+workspace `results/` directory; earlier primary artifacts were generated under
+`/tmp`. Rerunning the commands above recreates them.

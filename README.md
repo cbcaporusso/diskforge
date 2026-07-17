@@ -13,7 +13,9 @@ build.
 
 Measured results and confidence intervals are in
 [`BENCHMARK_RESULTS.md`](BENCHMARK_RESULTS.md); the predeclared methodology is
-in [`BENCHMARK_PLAN.md`](BENCHMARK_PLAN.md).
+in [`BENCHMARK_PLAN.md`](BENCHMARK_PLAN.md). Scientific interpretation,
+censoring rules, reproducibility limits, and the non-restart scope are stated
+in [`SCIENTIFIC_SCOPE.md`](SCIENTIFIC_SCOPE.md).
 
 ## Build and verify
 
@@ -79,7 +81,9 @@ replacement, and no success record is emitted if staging fails. See
 Use `--manifest run.json` for an opt-in schema-v2 reproducibility sidecar. It
 records the raw invocation, working directory and executable path, compiler and
 named Make-profile metadata, every resolved scientific/control parameter,
-initialization state and work statistics, an RNG continuation probe,
+selected locale/OpenMP environment values, initialization state and work
+statistics, floating-point representation/rounding metadata, the actual oracle
+team size, an RNG continuation probe,
 initial/final state checksums,
 oracle results, complete per-engine JSON records, and artifact paths. Seeds are
 stored exactly as decimal strings in the authoritative parameter record; the
@@ -206,6 +210,15 @@ non-overlapping lattice and applies seeded hard-disk Monte Carlo sweeps in a
 seeded shuffled visit order. `--init rsa` enables true random sequential
 adsorption; near its jamming density it can exhaust `--rsa-attempts`, so
 lattice-MC is the robust default.
+
+Both initializers are preparation protocols, not equilibrium samplers. Finite
+lattice-MC sweeps can retain the rectangular seed grid, and preparation,
+compression, and relocation work are not physical time. Hard-cap exhaustion is
+a censored or failed realization; it must remain in ensemble and performance
+accounting. Use `scripts/lattice_memory.py` and
+`scripts/cap_sensitivity.py` for checkpointed sensitivity reports, and see
+[`SCIENTIFIC_SCOPE.md`](SCIENTIFIC_SCOPE.md) before making structural,
+ensemble, dynamical, bitwise-portability, or restart claims.
 
 Linked-cell construction validates the squared grid size before allocating any
 grid vectors. It rejects grids whose empty fixed metadata (occupant-vector
