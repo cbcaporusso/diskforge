@@ -107,10 +107,12 @@ InitialConfiguration initialize_lattice_mc(const Parameters& parameters) {
             ++stats.trials;
             const Point previous = points[particle];
             cells.remove(static_cast<int>(particle));
-            points[particle] =
-                wrap_point({previous.x + rng.symmetric(move_extent),
-                            previous.y + rng.symmetric(move_extent)},
-                           box);
+            const Point displacement =
+                rng.symmetric_pair(move_extent);
+            points[particle] = wrap_point(
+                {previous.x + displacement.x,
+                 previous.y + displacement.y},
+                box);
             cells.add(static_cast<int>(particle), points[particle]);
 
             if (has_strict_overlap(points, cells, static_cast<int>(particle), cutoff, box,

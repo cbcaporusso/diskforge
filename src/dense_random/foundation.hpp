@@ -83,11 +83,20 @@ class ReproducibleRng {
     double unit() {
         // The conversion is explicit so results do not depend on a standard-library
         // uniform_real_distribution implementation.
-        return static_cast<double>(raw() >> 11U) * 0x1.0p-53;
+        return unit_from_raw(raw());
     }
 
     double symmetric(double extent) {
-        return (2.0 * unit() - 1.0) * extent;
+        return symmetric_from_raw(raw(), extent);
+    }
+
+    Point symmetric_pair(double extent) {
+        const std::uint64_t x_bits = engine_();
+        const double x = symmetric_from_raw(x_bits, extent);
+        const std::uint64_t y_bits = engine_();
+        const double y = symmetric_from_raw(y_bits, extent);
+        draw_count_ += 2U;
+        return {x, y};
     }
 
     std::size_t index(std::size_t bound) {
@@ -108,6 +117,15 @@ class ReproducibleRng {
     }
 
   private:
+    static double unit_from_raw(std::uint64_t value) {
+        return static_cast<double>(value >> 11U) * 0x1.0p-53;
+    }
+
+    static double symmetric_from_raw(std::uint64_t value,
+                                     double extent) {
+        return (2.0 * unit_from_raw(value) - 1.0) * extent;
+    }
+
     std::mt19937_64 engine_;
     std::uint64_t draw_count_ = 0;
 };

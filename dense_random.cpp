@@ -356,10 +356,12 @@ void relocate_until_clear_legacy(SimulationState& state,
         ++counters.move_trials;
         state.cells.remove(particle);
         ++counters.cell_removals;
-        state.points[index] =
-            wrap_point({state.anchors[index].x + rng.symmetric(displacement_extent),
-                        state.anchors[index].y + rng.symmetric(displacement_extent)},
-                       state.box);
+        const Point displacement =
+            rng.symmetric_pair(displacement_extent);
+        state.points[index] = wrap_point(
+            {state.anchors[index].x + displacement.x,
+             state.anchors[index].y + displacement.y},
+            state.box);
         counters.rng_draws += 2;
         state.cells.add(particle, state.points[index]);
         ++counters.cell_additions;
@@ -390,10 +392,12 @@ void relocate_until_clear_fast(SimulationState& state,
 
     for (std::size_t trial = 0; trial < parameters.max_trials_per_move; ++trial) {
         ++counters.move_trials;
-        const Point candidate =
-            wrap_point({state.anchors[index].x + rng.symmetric(displacement_extent),
-                        state.anchors[index].y + rng.symmetric(displacement_extent)},
-                       state.box);
+        const Point displacement =
+            rng.symmetric_pair(displacement_extent);
+        const Point candidate = wrap_point(
+            {state.anchors[index].x + displacement.x,
+             state.anchors[index].y + displacement.y},
+            state.box);
         counters.rng_draws += 2;
         ++counters.candidate_point_queries;
 
@@ -1477,6 +1481,13 @@ int self_test() {
             "fast path did not reduce cell mutations to accepted moves");
     require(fast.counters.candidate_point_queries == fast.counters.move_trials,
             "fast path did not query every candidate point directly");
+    require(legacy.counters.rng_draws ==
+                    2U * legacy.counters.move_trials &&
+                fast.counters.rng_draws ==
+                    2U * fast.counters.move_trials &&
+                event.counters.rng_draws ==
+                    2U * event.counters.move_trials,
+            "paired relocation draws diverged from the trial count");
     require(fast.counters.distance_checks ==
                 fast.counters.discovery_distance_checks +
                     fast.counters.relaxation_distance_checks +

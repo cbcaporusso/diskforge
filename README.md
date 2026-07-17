@@ -162,6 +162,11 @@ The engines are:
   queue/staleness thresholds rebuild only the calendar, never the linked-cell
   grid.
 
+Relocation draws both displacement components through one paired RNG operation.
+It performs the same two `mt19937_64` transitions and scalar conversions in the
+same order, but updates RNG bookkeeping once; tests lock both coordinates and
+the following stream value against two independent scalar draws.
+
 `COUNTERS` and JSON split `distance_checks` into `discovery_distance_checks`,
 `relaxation_distance_checks`, and `scheduler_distance_checks`. Event runs also
 report candidate/scheduled/valid/stale events, dirty generation bumps, local

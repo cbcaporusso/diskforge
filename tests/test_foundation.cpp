@@ -74,6 +74,34 @@ void test_rng_known_answers() {
     require_throws<std::invalid_argument>(
         [&] { (void)index_rng.index(0); }, "zero RNG index bound was accepted");
 
+    for (const std::uint64_t seed :
+         std::array<std::uint64_t, 3>{
+             0, 42, std::numeric_limits<std::uint64_t>::max()}) {
+        for (const double extent :
+             std::array<double, 5>{
+                 0.0,
+                 std::numeric_limits<double>::denorm_min(),
+                 0.5,
+                 -0.25,
+                 1.0e100}) {
+            ReproducibleRng scalar(seed);
+            ReproducibleRng paired(seed);
+            const double x = scalar.symmetric(extent);
+            const double y = scalar.symmetric(extent);
+            const Point pair = paired.symmetric_pair(extent);
+            require(
+                std::bit_cast<std::uint64_t>(pair.x) ==
+                        std::bit_cast<std::uint64_t>(x) &&
+                    std::bit_cast<std::uint64_t>(pair.y) ==
+                        std::bit_cast<std::uint64_t>(y) &&
+                    scalar.draw_count() == 2 &&
+                    paired.draw_count() == 2 &&
+                    scalar.raw() == paired.raw() &&
+                    scalar.draw_count() == paired.draw_count(),
+                "paired symmetric RNG draw changed values or continuation");
+        }
+    }
+
     ReproducibleRng original(123);
     (void)original.raw();
     ReproducibleRng copy = original;
