@@ -490,9 +490,10 @@ enum class EventScheduleOrigin {
 struct PairEvent {
     std::uint32_t a = 0;
     std::uint32_t b = 0;
-    std::uint64_t generation_a = 0;
-    std::uint64_t generation_b = 0;
+    std::uint64_t scheduled_after_step = 0;
 };
+
+static_assert(sizeof(PairEvent) == 16);
 
 std::size_t first_strict_event_step(const std::vector<double>& diameters,
                                     double distance,
@@ -515,7 +516,7 @@ class EventCalendar {
         : radii_(build_radii(state.radius, parameters)),
           diameters_(radii_.size()),
           events_at_step_(radii_.size()),
-          generations_(state.points.size(), 0),
+          last_dirty_step_(state.points.size(), 0),
           endpoint_bits_((state.points.size() + 63U) / 64U, 0) {
         const double final_diameter = 2.0 * parameters.final_radius;
         if (state.cells.cell_size() < final_diameter) {
@@ -546,8 +547,8 @@ class EventCalendar {
             throw std::out_of_range("event calendar step is out of range");
         }
 
-        std::fill(endpoint_bits_.begin(), endpoint_bits_.end(), 0);
-        auto& bucket = events_at_step_[step];
+        std::vector<PairEvent> bucket =
+            std::move(events_at_step_[step]);
         if (queued_events_ < bucket.size()) {
             throw std::logic_error("event queue accounting underflow");
         }
@@ -556,8 +557,8 @@ class EventCalendar {
         for (const PairEvent& event : bucket) {
             const std::size_t a = event.a;
             const std::size_t b = event.b;
-            if (event.generation_a != generations_[a] ||
-                event.generation_b != generations_[b]) {
+            if (last_dirty_step_[a] > event.scheduled_after_step ||
+                last_dirty_step_[b] > event.scheduled_after_step) {
                 ++stale_since_rebuild_;
                 ++counters.event_stale_events;
                 continue;
@@ -576,11 +577,11 @@ class EventCalendar {
             ++valid_since_rebuild_;
             ++counters.event_valid_events;
         }
-        bucket.clear();
 
         workspace.representatives.clear();
         for (std::size_t block_index = 0; block_index < endpoint_bits_.size(); ++block_index) {
-            std::uint64_t block = endpoint_bits_[block_index];
+            std::uint64_t block =
+                std::exchange(endpoint_bits_[block_index], 0);
             while (block != 0) {
                 const unsigned offset = std::countr_zero(block);
                 const std::size_t particle = block_index * 64U + offset;
@@ -602,7 +603,7 @@ class EventCalendar {
         const std::size_t dirty_count = workspace.dirty_particles.size();
         counters.event_dirty_particles += dirty_count;
         for (const int particle : workspace.dirty_particles) {
-            ++generations_[static_cast<std::size_t>(particle)];
+            last_dirty_step_[static_cast<std::size_t>(particle)] = step;
             ++counters.event_generation_bumps;
         }
         workspace.write_dirty_anchors(state, counters);
@@ -669,8 +670,7 @@ class EventCalendar {
 
         events_at_step_[event_step].push_back(
             {static_cast<std::uint32_t>(a), static_cast<std::uint32_t>(b),
-             generations_[static_cast<std::size_t>(a)],
-             generations_[static_cast<std::size_t>(b)]});
+             static_cast<std::uint64_t>(current_step)});
         ++queued_events_;
         ++counters.event_events_scheduled;
         switch (origin) {
@@ -740,7 +740,7 @@ class EventCalendar {
     std::vector<double> radii_;
     std::vector<double> diameters_;
     std::vector<std::vector<PairEvent>> events_at_step_;
-    std::vector<std::uint64_t> generations_;
+    std::vector<std::uint64_t> last_dirty_step_;
     std::vector<std::uint64_t> endpoint_bits_;
     std::uint64_t queued_events_ = 0;
     std::uint64_t live_count_at_last_rebuild_ = 0;

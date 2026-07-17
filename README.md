@@ -153,11 +153,14 @@ The engines are:
   parallel region, and the caller's OpenMP dynamic setting is restored.
 - `event`: replaces every-radius full-particle discovery scans with a
   precomputed discrete-radius bucket calendar. Unordered pair events carry
-  endpoint generations; each due bucket is consumed before any move, its
-  endpoints are compacted in ascending particle order, and the unchanged
-  `scan-fast` serial relaxation follows. Dirty particles invalidate old events
-  and trigger local read-only rescheduling; deterministic queue/staleness
-  thresholds rebuild only the calendar, never the linked-cell grid.
+  their scheduling epoch in a compact 16-byte record; an event is stale when
+  either endpoint moved at a later step. Each due bucket is consumed before any
+  move, its endpoints are compacted in ascending particle order, and the
+  unchanged `scan-fast` serial relaxation follows. Consumed bucket storage is
+  released because past steps can never be scheduled again. Dirty particles
+  invalidate old events and trigger local read-only rescheduling; deterministic
+  queue/staleness thresholds rebuild only the calendar, never the linked-cell
+  grid.
 
 `COUNTERS` and JSON split `distance_checks` into `discovery_distance_checks`,
 `relaxation_distance_checks`, and `scheduler_distance_checks`. Event runs also
