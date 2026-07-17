@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <chrono>
@@ -101,11 +102,18 @@ struct SimulationState {
 };
 
 struct Workspace {
+    static constexpr std::size_t kCandidateNeighborhoods = 9;
+
     std::vector<int> representatives;
     std::vector<int> neighbors;
     std::vector<int> dirty_particles;
     std::vector<unsigned char> dirty_flags;
     std::vector<unsigned char> overlap_flags;
+    std::array<int, kCandidateNeighborhoods> candidate_cells{};
+    std::array<std::vector<int>, kCandidateNeighborhoods>
+        candidate_neighbors;
+    std::vector<int> uncached_candidate_neighbors;
+    std::size_t candidate_neighborhood_count = 0;
 
     explicit Workspace(std::size_t particle_count)
         : dirty_flags(particle_count, 0), overlap_flags(particle_count, 0) {
@@ -140,6 +148,31 @@ struct Workspace {
     void update_dirty_anchors(SimulationState& state, Counters& counters) {
         write_dirty_anchors(state, counters);
         clear_dirty();
+    }
+
+    void clear_candidate_neighborhoods() {
+        candidate_neighborhood_count = 0;
+    }
+
+    const std::vector<int>& candidate_neighborhood(
+        const PeriodicCellList& cells, int cell) {
+        for (std::size_t index = 0;
+             index < candidate_neighborhood_count; ++index) {
+            if (candidate_cells[index] == cell) {
+                return candidate_neighbors[index];
+            }
+        }
+        if (candidate_neighborhood_count >= candidate_cells.size()) [[unlikely]] {
+            // Exact boundary rounding can expose more than the mathematical
+            // 3x3 set. Preserve correctness with an uncached query rather than
+            // turning the optimization's common-case bound into a failure.
+            cells.gather_cell_neighbors(cell, uncached_candidate_neighbors);
+            return uncached_candidate_neighbors;
+        }
+        const std::size_t index = candidate_neighborhood_count++;
+        candidate_cells[index] = cell;
+        cells.gather_cell_neighbors(cell, candidate_neighbors[index]);
+        return candidate_neighbors[index];
     }
 };
 
@@ -182,22 +215,20 @@ bool has_overlap_fast(const SimulationState& state,
 
 bool has_overlap_at_point_fast(const SimulationState& state,
                                const Point& candidate,
+                               const std::vector<int>& neighbors,
                                Counters& counters) {
     const double diameter = state.radius + state.radius;
-    bool overlap = false;
-    state.cells.for_each_point_neighbor_until(candidate, [&](int neighbor) {
+    for (const int neighbor : neighbors) {
         ++counters.distance_checks;
         ++counters.relaxation_distance_checks;
         if (strict_overlap_from_squared(
                 squared_distance(candidate, state.points[static_cast<std::size_t>(neighbor)],
                                  state.box),
                 diameter, &counters.sqrt_calls)) {
-            overlap = true;
-            return false;
+            return true;
         }
-        return true;
-    });
-    return overlap;
+    }
+    return false;
 }
 
 void discover_overlaps_legacy(const SimulationState& state,
@@ -324,12 +355,14 @@ void relocate_until_clear_fast(SimulationState& state,
                                int particle,
                                ReproducibleRng& rng,
                                const Parameters& parameters,
+                               Workspace& workspace,
                                Counters& counters) {
     const std::size_t index = static_cast<std::size_t>(particle);
     const double displacement_extent = 2.0 * state.radius;
     const Point previous_position = state.points[index];
     state.cells.remove(particle);
     ++counters.cell_removals;
+    workspace.clear_candidate_neighborhoods();
 
     for (std::size_t trial = 0; trial < parameters.max_trials_per_move; ++trial) {
         ++counters.move_trials;
@@ -340,7 +373,11 @@ void relocate_until_clear_fast(SimulationState& state,
         counters.rng_draws += 2;
         ++counters.candidate_point_queries;
 
-        if (!has_overlap_at_point_fast(state, candidate, counters)) {
+        const int candidate_cell = state.cells.cell_for_point(candidate);
+        const std::vector<int>& candidate_neighbors =
+            workspace.candidate_neighborhood(state.cells, candidate_cell);
+        if (!has_overlap_at_point_fast(
+                state, candidate, candidate_neighbors, counters)) {
             state.points[index] = candidate;
             state.cells.add(particle, candidate);
             ++counters.cell_additions;
@@ -377,7 +414,8 @@ void relax_representatives(SimulationState& state,
             counters.neighbor_visits += workspace.neighbors.size();
             for (const int particle : workspace.neighbors) {
                 workspace.mark_dirty(particle);
-                relocate_until_clear_fast(state, particle, rng, parameters, counters);
+                relocate_until_clear_fast(
+                    state, particle, rng, parameters, workspace, counters);
             }
         }
     }
@@ -1475,6 +1513,54 @@ int self_test() {
     }
     require(invalid_cell_coordinate_rejected,
             "cell list accepted a non-finite coordinate");
+
+    constexpr double rounded_box = 1.6;
+    constexpr double rounded_cutoff = 0.1;
+    PeriodicCellList rounded_cells(rounded_box, rounded_cutoff, 16);
+    std::vector<Point> rounded_points;
+    rounded_points.reserve(16);
+    for (int y = 12; y <= 15; ++y) {
+        for (int x = 12; x <= 15; ++x) {
+            rounded_points.push_back(
+                {(static_cast<double>(x) + 0.5) * rounded_cutoff,
+                 (static_cast<double>(y) + 0.5) * rounded_cutoff});
+            rounded_cells.add(
+                static_cast<int>(rounded_points.size() - 1),
+                rounded_points.back());
+        }
+    }
+    Workspace rounded_workspace(rounded_points.size());
+    const double rounded_anchor =
+        std::nextafter(14.0 * rounded_cutoff, 0.0);
+    const std::array<double, 4> rounded_displacements{
+        -rounded_cutoff,
+        0.0,
+        0.5 * rounded_cutoff,
+        (1.0 - 0x1.0p-52) * rounded_cutoff,
+    };
+    std::vector<int> rounded_candidate_cells;
+    for (const double dx : rounded_displacements) {
+        for (const double dy : rounded_displacements) {
+            const int cell = rounded_cells.cell_for_point(
+                {rounded_anchor + dx, rounded_anchor + dy});
+            if (std::find(
+                    rounded_candidate_cells.begin(),
+                    rounded_candidate_cells.end(), cell) !=
+                rounded_candidate_cells.end()) {
+                continue;
+            }
+            rounded_candidate_cells.push_back(cell);
+            const std::vector<int>& cached =
+                rounded_workspace.candidate_neighborhood(
+                    rounded_cells, cell);
+            std::vector<int> direct;
+            rounded_cells.gather_cell_neighbors(cell, direct);
+            require(cached == direct,
+                    "overflow candidate-neighborhood cache changed order");
+        }
+    }
+    require(rounded_candidate_cells.size() == 16,
+            "cache overflow self-test did not visit 16 rounded cells");
 
     Parameters periodic_parameters = parameters;
     periodic_parameters.particle_count = 2;

@@ -51,6 +51,10 @@ bool PeriodicCellList::contains(int particle) const {
     return particle_cell_.at(static_cast<std::size_t>(particle)) >= 0;
 }
 
+int PeriodicCellList::cell_for_point(const Point& point) const {
+    return cell_for(point);
+}
+
 void PeriodicCellList::add(int particle, const Point& point) {
     const std::size_t index = static_cast<std::size_t>(particle);
     if (particle_cell_.at(index) >= 0) {
@@ -82,6 +86,20 @@ void PeriodicCellList::remove(int particle) {
 void PeriodicCellList::gather_neighbors(int particle, std::vector<int>& output) const {
     output.clear();
     for_each_neighbor_until(particle, [&output](int neighbor) {
+        output.push_back(neighbor);
+        return true;
+    });
+}
+
+void PeriodicCellList::gather_cell_neighbors(
+    int cell, std::vector<int>& output) const {
+    if (cell < 0 ||
+        static_cast<std::size_t>(cell) >= members_.size()) {
+        throw std::out_of_range(
+            "cell-neighbor query cell index is out of range");
+    }
+    output.clear();
+    for_each_stencil_neighbor_until(cell, [&output](int neighbor) {
         output.push_back(neighbor);
         return true;
     });

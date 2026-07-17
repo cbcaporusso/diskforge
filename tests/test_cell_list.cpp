@@ -109,6 +109,35 @@ void test_grid_stencils() {
     }
 }
 
+void test_rounded_relocation_cell_span() {
+    constexpr double box = 1.6;
+    constexpr double cutoff = 0.1;
+    PeriodicCellList cells(box, cutoff, 0);
+    require(cells.cells_per_axis() == 16,
+            "rounded-span fixture has the wrong grid");
+
+    const double anchor = std::nextafter(14.0 * cutoff, 0.0);
+    const std::array<double, 4> displacements{
+        -cutoff,
+        0.0,
+        0.5 * cutoff,
+        (1.0 - 0x1.0p-52) * cutoff,
+    };
+    std::vector<int> candidate_cells;
+    for (const double dx : displacements) {
+        for (const double dy : displacements) {
+            candidate_cells.push_back(
+                cells.cell_for_point({anchor + dx, anchor + dy}));
+        }
+    }
+    std::sort(candidate_cells.begin(), candidate_cells.end());
+    candidate_cells.erase(
+        std::unique(candidate_cells.begin(), candidate_cells.end()),
+        candidate_cells.end());
+    require(candidate_cells.size() == 16,
+            "fixture no longer exposes the rounded 4x4 candidate-cell span");
+}
+
 void test_periodic_edges_and_early_exit() {
     PeriodicCellList cells(8.0, 2.0, 4);
     const std::vector<Point> points{
@@ -141,6 +170,13 @@ void test_periodic_edges_and_early_exit() {
         point_neighbors.push_back(particle);
         return true;
     });
+    const int candidate_cell = cells.cell_for_point({7.99, 7.99});
+    require(candidate_cell == 15,
+            "public point-to-cell classification differs");
+    std::vector<int> gathered_point_neighbors;
+    cells.gather_cell_neighbors(candidate_cell, gathered_point_neighbors);
+    require(gathered_point_neighbors == point_neighbors,
+            "cached cell-neighbor order differs from the point query");
     for (int particle = 0; particle < 4; ++particle) {
         require(includes(point_neighbors, particle),
                 "candidate-point query omitted a periodic neighbor");
@@ -168,6 +204,11 @@ void test_swap_delete_order_and_candidate_query() {
         candidate_neighbors.push_back(particle);
         return true;
     });
+    std::vector<int> cached_candidate_neighbors;
+    cells.gather_cell_neighbors(
+        cells.cell_for_point(points[2]), cached_candidate_neighbors);
+    require(cached_candidate_neighbors == candidate_neighbors,
+            "removed-particle cached neighborhood order changed");
     require(!includes(candidate_neighbors, 2) && includes(candidate_neighbors, 0) &&
                 includes(candidate_neighbors, 1),
             "removed-particle candidate query returned the wrong occupants");
@@ -212,6 +253,14 @@ void test_validation_and_transactional_failures() {
     cells.add(0, points[0]);
     cells.add(1, points[1]);
     require(cells.validate(points), "valid baseline cell list was rejected");
+
+    std::vector<int> invalid_neighbors;
+    require_throws<std::out_of_range>(
+        [&] { cells.gather_cell_neighbors(-1, invalid_neighbors); },
+        "negative cell-neighbor query was accepted");
+    require_throws<std::out_of_range>(
+        [&] { cells.gather_cell_neighbors(16, invalid_neighbors); },
+        "out-of-range cell-neighbor query was accepted");
 
     require_throws<std::logic_error>(
         [&] { cells.add(0, points[0]); }, "duplicate add was accepted");
@@ -329,6 +378,7 @@ void test_grid_allocation_limits() {
 int main() {
     try {
         test_grid_stencils();
+        test_rounded_relocation_cell_span();
         test_periodic_edges_and_early_exit();
         test_swap_delete_order_and_candidate_query();
         test_move_between_cells_and_high_occupancy();

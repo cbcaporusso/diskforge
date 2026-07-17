@@ -17,10 +17,12 @@ class PeriodicCellList {
     int cells_per_axis() const;
     double cell_size() const;
     bool contains(int particle) const;
+    int cell_for_point(const Point& point) const;
 
     void add(int particle, const Point& point);
     void remove(int particle);
     void gather_neighbors(int particle, std::vector<int>& output) const;
+    void gather_cell_neighbors(int cell, std::vector<int>& output) const;
     std::vector<int> neighbors_allocating(int particle) const;
 
     template <typename Visitor>
