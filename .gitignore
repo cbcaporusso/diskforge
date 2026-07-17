@@ -1,14 +1,16 @@
 # Build products
-/dense_random
-/dense_random_debug
-/dense_random_asan
-/dense_random_first_build
+/diskforge
+/diskforge_debug
+/diskforge_asan
+/diskforge_first_build
+/diskforge_legacy.cpp
 /build/
 *.o
 *.d
 
 # Generated benchmark and simulation output
 /results/
+/docs/results/
 EQ_N*.txt
 *.lmp
 

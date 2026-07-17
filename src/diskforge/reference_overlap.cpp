@@ -1,4 +1,4 @@
-#include "dense_random/reference_overlap.hpp"
+#include "diskforge/reference_overlap.hpp"
 
 #include <cmath>
 #include <cstddef>
@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace dense_random {
+namespace diskforge {
 
 ReferenceOverlapScan scan_overlaps_reference(std::span<const Point> points,
                                              double radius,
@@ -64,4 +64,4 @@ ReferenceOverlapScan scan_overlaps_reference(std::span<const Point> points,
     return result;
 }
 
-}  // namespace dense_random
+}  // namespace diskforge

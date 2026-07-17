@@ -14,7 +14,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PROGRAM = Path(os.environ.get("DENSE_RANDOM_BIN", ROOT / "dense_random"))
+PROGRAM = Path(os.environ.get("DISKFORGE_BIN", ROOT / "diskforge"))
 
 MICRO_OPTIONS = [
     "--n",
@@ -409,7 +409,7 @@ class CliContractTests(unittest.TestCase):
                 self.assertEqual(result["counters"], serial_result["counters"])
 
     def test_configuration_output_bytes_and_shape(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+        with tempfile.TemporaryDirectory(prefix="diskforge-cli-") as directory:
             output = Path(directory) / "configuration.txt"
             output.write_bytes(b"pre-existing sentinel\n")
             completed = invoke(
@@ -425,13 +425,13 @@ class CliContractTests(unittest.TestCase):
             content = output.read_bytes()
             self.assertEqual(
                 hashlib.sha256(content).hexdigest(),
-                "18a5c53e116dbff19a1c4c48a47aa9e895e980d685a0ae5b92a8e2804ae363f9",
+                "ac4cc434f1388e24e7b17e0b8f8cc9e653df249ede46ad2e9303b18809901af8",
             )
             lines = content.decode("utf-8").splitlines()
             self.assertEqual(
                 lines[:3],
                 [
-                    "# dense_random C++20 configuration",
+                    "# diskforge C++20 configuration",
                     "# engine event seed 42 N 16 box 5.2844363968080144 radius 0.5",
                     "# columns: particle x y radius",
                 ],
@@ -448,7 +448,7 @@ class CliContractTests(unittest.TestCase):
                 self.assertEqual(float(fields[3]), 0.5)
 
     def test_manifest_sidecar_contract_and_atomic_replacement(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+        with tempfile.TemporaryDirectory(prefix="diskforge-cli-") as directory:
             manifest_path = Path(directory) / 'run "quoted".json'
             coordinate_path = Path(directory) / "coordinates.txt"
             manifest_path.write_text("pre-existing manifest sentinel\n")
@@ -471,7 +471,7 @@ class CliContractTests(unittest.TestCase):
             self.assertEqual(completed.returncode, 0, completed.stderr)
             result = parse_json_lines(completed.stdout)[0]
             manifest = json.loads(manifest_path.read_text())
-            self.assertEqual(manifest["schema"], "dense_random.run-manifest")
+            self.assertEqual(manifest["schema"], "diskforge.run-manifest")
             self.assertEqual(manifest["schema_version"], 2)
             self.assertEqual(manifest["status"], "complete")
             self.assertEqual(
@@ -549,12 +549,12 @@ class CliContractTests(unittest.TestCase):
             self.assertFalse(
                 manifest["build"]["custom_build_overrides_recorded"])
             self.assertTrue(coordinate_path.read_text().startswith(
-                "# dense_random C++20 configuration\n"))
+                "# diskforge C++20 configuration\n"))
             self.assertFalse(any(
                 ".tmp." in path.name for path in Path(directory).iterdir()))
 
     def test_manifest_resolves_path_invocation_to_running_executable(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+        with tempfile.TemporaryDirectory(prefix="diskforge-cli-") as directory:
             root = Path(directory)
             launcher = root / "from-path"
             launcher.symlink_to(PROGRAM.resolve())
@@ -590,7 +590,7 @@ class CliContractTests(unittest.TestCase):
             self.assertTrue(executable.samefile(PROGRAM))
 
     def test_manifest_failure_discards_coordinate_stage(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+        with tempfile.TemporaryDirectory(prefix="diskforge-cli-") as directory:
             coordinate_path = Path(directory) / "coordinates.txt"
             coordinate_path.write_bytes(b"coordinate sentinel\n")
             manifest_path = Path(directory) / "manifest-directory"
@@ -619,7 +619,7 @@ class CliContractTests(unittest.TestCase):
                 ".tmp." in path.name for path in Path(directory).iterdir()))
 
     def test_manifest_and_coordinates_must_not_alias(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+        with tempfile.TemporaryDirectory(prefix="diskforge-cli-") as directory:
             target = Path(directory) / "shared-target"
             target.write_bytes(b"shared sentinel\n")
             completed = invoke(
@@ -643,7 +643,7 @@ class CliContractTests(unittest.TestCase):
             self.assertEqual(list(Path(directory).iterdir()), [target])
 
     def test_manifest_and_coordinates_reject_hard_link_aliases(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+        with tempfile.TemporaryDirectory(prefix="diskforge-cli-") as directory:
             coordinate_path = Path(directory) / "coordinates"
             manifest_path = Path(directory) / "manifest-hard-link"
             coordinate_path.write_bytes(b"shared sentinel\n")
@@ -671,7 +671,7 @@ class CliContractTests(unittest.TestCase):
                 manifest_path.read_bytes(), b"shared sentinel\n")
 
     def test_output_failure_emits_no_success_record(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+        with tempfile.TemporaryDirectory(prefix="diskforge-cli-") as directory:
             target = Path(directory) / "existing-directory"
             target.mkdir()
             completed = invoke(
@@ -693,7 +693,7 @@ class CliContractTests(unittest.TestCase):
             self.assertEqual(list(Path(directory).iterdir()), [target])
 
     def test_all_engine_output_staging_is_transactional(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+        with tempfile.TemporaryDirectory(prefix="diskforge-cli-") as directory:
             base = Path(directory) / "configuration"
             blocked = Path(f"{base}.scan-omp")
             blocked.mkdir()

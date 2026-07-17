@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible paired benchmark runner for dense_random.
+"""Reproducible paired benchmark runner for DiskForge.
 
 The default command contract matches the repository CLI:
 
@@ -1087,7 +1087,7 @@ def markdown_report(report: Mapping[str, Any]) -> str:
         else "unavailable"
     )
     lines = [
-        "# Dense-random benchmark report",
+        "# DiskForge benchmark report",
         "",
         f"- Generated: `{report['generated_at']}`",
         f"- Generated (local): `{report['generated_at_local']}`",
@@ -1411,11 +1411,11 @@ def write_artifacts(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Run randomized paired dense_random benchmarks and emit JSON and Markdown."
+            "Run randomized paired DiskForge benchmarks and emit JSON and Markdown."
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--program", default="./dense_random", help="benchmark executable")
+    parser.add_argument("--program", default="./diskforge", help="benchmark executable")
     parser.add_argument(
         "--engine",
         action="append",
@@ -1600,7 +1600,7 @@ def run_self_tests() -> None:
         raise AssertionError("invalid environment assignment was accepted")
 
     with tempfile.TemporaryDirectory(
-        prefix="dense-random-benchmark-transaction-test-"
+        prefix="diskforge-benchmark-transaction-test-"
     ) as temp:
         directory = Path(temp)
         json_path = directory / "report.json"
@@ -1808,7 +1808,7 @@ def run_self_tests() -> None:
 
     git = shutil.which("git")
     if git:
-        with tempfile.TemporaryDirectory(prefix="dense-random-benchmark-test-") as temp:
+        with tempfile.TemporaryDirectory(prefix="diskforge-benchmark-test-") as temp:
             repository = Path(temp)
             subprocess.run(
                 [git, "init", "--quiet", str(repository)],

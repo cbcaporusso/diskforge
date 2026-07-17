@@ -1,12 +1,12 @@
 #pragma once
 
-#include "dense_random/cell_list.hpp"
-#include "dense_random/foundation.hpp"
+#include "diskforge/cell_list.hpp"
+#include "diskforge/foundation.hpp"
 
 #include <cstdint>
 #include <vector>
 
-namespace dense_random {
+namespace diskforge {
 
 inline bool has_strict_overlap(const std::vector<Point>& points,
                                const PeriodicCellList& cells,
@@ -58,4 +58,4 @@ inline bool has_strict_overlap(const std::vector<Point>& points,
     return overlap;
 }
 
-}  // namespace dense_random
+}  // namespace diskforge

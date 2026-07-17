@@ -1,4 +1,4 @@
-#include "dense_random/manifest.hpp"
+#include "diskforge/manifest.hpp"
 
 #include <cmath>
 #include <iomanip>
@@ -7,11 +7,11 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace dense_random {
+namespace diskforge {
 namespace {
 
-#ifndef DENSE_RANDOM_BUILD_PROFILE
-#define DENSE_RANDOM_BUILD_PROFILE 0
+#ifndef DISKFORGE_BUILD_PROFILE
+#define DISKFORGE_BUILD_PROFILE 0
 #endif
 
 std::string json_escape(std::string_view value) {
@@ -56,7 +56,7 @@ std::string json_escape(std::string_view value) {
 }
 
 std::string build_profile() {
-    switch (DENSE_RANDOM_BUILD_PROFILE) {
+    switch (DISKFORGE_BUILD_PROFILE) {
         case 1:
             return "release";
         case 2:
@@ -70,7 +70,7 @@ std::string build_profile() {
 
 void write_nominal_profile_flags(std::ostream& output) {
     output << "[\"-std=c++20\",\"-fopenmp\",\"-ffp-contract=off\"";
-    switch (DENSE_RANDOM_BUILD_PROFILE) {
+    switch (DISKFORGE_BUILD_PROFILE) {
         case 1:
             output << ",\"-O3\",\"-DNDEBUG\",\"-march=native\",\"-flto\","
                       "\"-flto-partition=one\"";
@@ -118,7 +118,7 @@ std::string render_run_manifest(const RunManifestData& data) {
     std::ostringstream output;
     output << std::setprecision(17)
            << "{\n"
-           << "  \"schema\":\"dense_random.run-manifest\",\n"
+           << "  \"schema\":\"diskforge.run-manifest\",\n"
            << "  \"schema_version\":2,\n"
            << "  \"status\":\"complete\",\n"
            << "  \"invocation\":{\"argv\":[";
@@ -260,4 +260,4 @@ std::string render_run_manifest(const RunManifestData& data) {
     return output.str();
 }
 
-}  // namespace dense_random
+}  // namespace diskforge

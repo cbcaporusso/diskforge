@@ -1,12 +1,12 @@
 #pragma once
 
-#include "dense_random/foundation.hpp"
+#include "diskforge/foundation.hpp"
 
 #include <cstdint>
 #include <limits>
 #include <span>
 
-namespace dense_random {
+namespace diskforge {
 
 struct OracleResult {
     bool performed = false;
@@ -23,4 +23,4 @@ OracleResult final_oracle(std::span<const Point> points,
                           int requested_threads = 1);
 std::uint64_t checksum(std::span<const Point> points, double radius, double box);
 
-}  // namespace dense_random
+}  // namespace diskforge

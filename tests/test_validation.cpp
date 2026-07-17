@@ -1,4 +1,4 @@
-#include "dense_random/validation.hpp"
+#include "diskforge/validation.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -15,10 +15,10 @@
 
 namespace {
 
-using dense_random::OracleResult;
-using dense_random::Point;
-using dense_random::checksum;
-using dense_random::final_oracle;
+using diskforge::OracleResult;
+using diskforge::Point;
+using diskforge::checksum;
+using diskforge::final_oracle;
 
 void require(bool condition, const std::string& message) {
     if (!condition) {

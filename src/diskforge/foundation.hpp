@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-namespace dense_random {
+namespace diskforge {
 
 inline constexpr double kPi = std::numbers::pi_v<double>;
 
@@ -258,4 +258,4 @@ inline bool strict_overlap_from_squared(
            distance_squared < cutoff.first_nonoverlap_squared;
 }
 
-}  // namespace dense_random
+}  // namespace diskforge

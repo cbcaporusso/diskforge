@@ -1,4 +1,4 @@
-#include "dense_random/validation.hpp"
+#include "diskforge/validation.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -14,7 +14,7 @@
 #include <omp.h>
 #endif
 
-namespace dense_random {
+namespace diskforge {
 
 namespace {
 
@@ -181,4 +181,4 @@ std::uint64_t checksum(std::span<const Point> points, double radius, double box)
     return hash;
 }
 
-}  // namespace dense_random
+}  // namespace diskforge

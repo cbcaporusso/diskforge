@@ -1,4 +1,4 @@
-#include "dense_random/reference_overlap.hpp"
+#include "diskforge/reference_overlap.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -10,9 +10,9 @@
 
 namespace {
 
-using dense_random::Point;
-using dense_random::ReferenceOverlapScan;
-using dense_random::scan_overlaps_reference;
+using diskforge::Point;
+using diskforge::ReferenceOverlapScan;
+using diskforge::scan_overlaps_reference;
 
 void require(bool condition, const std::string& message) {
     if (!condition) {

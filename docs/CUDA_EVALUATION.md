@@ -1,4 +1,4 @@
-# CUDA feasibility on the installed RTX 5060 Ti
+# CUDA feasibility evaluation
 
 ## Decision
 

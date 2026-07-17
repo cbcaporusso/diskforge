@@ -1,4 +1,4 @@
-#include "dense_random/cli.hpp"
+#include "diskforge/cli.hpp"
 
 #include <cstdint>
 #include <iostream>
@@ -11,11 +11,11 @@
 
 namespace {
 
-using dense_random::Initializer;
-using dense_random::Parameters;
-using dense_random::ParsedRunArguments;
-using dense_random::parse_run_arguments;
-using dense_random::print_usage;
+using diskforge::Initializer;
+using diskforge::Parameters;
+using diskforge::ParsedRunArguments;
+using diskforge::parse_run_arguments;
+using diskforge::print_usage;
 
 void require(bool condition, const std::string& message) {
     if (!condition) {
@@ -47,7 +47,7 @@ void require_throws_exact(Operation&& operation,
 }
 
 void test_defaults_and_all_options() {
-    const ParsedRunArguments defaults_parsed = parse({"dense_random"});
+    const ParsedRunArguments defaults_parsed = parse({"diskforge"});
     const Parameters& defaults = defaults_parsed.parameters;
     require(defaults.particle_count == 4096 && defaults.seed == 42 &&
                 defaults.engine == "event" &&
@@ -59,7 +59,7 @@ void test_defaults_and_all_options() {
             "CLI default parameter contract differs");
 
     const ParsedRunArguments configured_parsed = parse(
-        {"dense_random",
+        {"diskforge",
          "--engine",
          "all",
          "--seed",
@@ -126,7 +126,7 @@ void test_defaults_and_all_options() {
             "CLI option mapping differs");
 
     const Parameters aliases =
-        parse({"dense_random", "--engine", "event-fast", "--n", "9",
+        parse({"diskforge", "--engine", "event-fast", "--n", "9",
                "--output", "state.txt"}).parameters;
     require(aliases.engine == "event-fast" && aliases.particle_count == 9 &&
                 aliases.output_path == "state.txt",
@@ -135,27 +135,27 @@ void test_defaults_and_all_options() {
 
 void test_exact_failures() {
     require_throws_exact<std::invalid_argument>(
-        [] { (void)parse({"dense_random", "--seed"}); },
+        [] { (void)parse({"diskforge", "--seed"}); },
         "missing value for --seed", "missing option value error differs");
     require_throws_exact<std::invalid_argument>(
-        [] { (void)parse({"dense_random", "--seed", "1x"}); },
+        [] { (void)parse({"diskforge", "--seed", "1x"}); },
         "invalid integer for --seed: 1x", "malformed integer error differs");
     require_throws_exact<std::invalid_argument>(
-        [] { (void)parse({"dense_random", "--pf-in", "nan"}); },
+        [] { (void)parse({"diskforge", "--pf-in", "nan"}); },
         "invalid number for --pf-in: nan",
         "non-finite number error differs");
     require_throws_exact<std::invalid_argument>(
-        [] { (void)parse({"dense_random", "--unknown"}); },
+        [] { (void)parse({"diskforge", "--unknown"}); },
         "unknown option: --unknown", "unknown option error differs");
     require_throws_exact<std::invalid_argument>(
-        [] { (void)parse({"dense_random", "--engine", "unknown"}); },
+        [] { (void)parse({"diskforge", "--engine", "unknown"}); },
         "unknown engine: unknown", "unknown engine error differs");
     require_throws_exact<std::invalid_argument>(
-        [] { (void)parse({"dense_random", "--n", "0"}); },
+        [] { (void)parse({"diskforge", "--n", "0"}); },
         "particle count must be in [1, INT_MAX]",
         "semantic validation error differs");
     require_throws_exact<std::invalid_argument>(
-        [] { (void)parse({"dense_random", "--oracle-threads", "-1"}); },
+        [] { (void)parse({"diskforge", "--oracle-threads", "-1"}); },
         "oracle threads must be nonnegative (zero means runtime default)",
         "negative oracle thread error differs");
 }
@@ -165,8 +165,8 @@ void test_usage_contract() {
     print_usage(output);
     const std::string expected =
         "Usage:\n"
-        "  dense_random run [options]\n"
-        "  dense_random self-test\n\n"
+        "  diskforge run [options]\n"
+        "  diskforge self-test\n\n"
         "Core options:\n"
         "  --engine scan-legacy|scan-fast|scan-omp|event|all  (default event)\n"
         "  --seed UINT64                              (default 42)\n"

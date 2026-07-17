@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Paired, checksum-gated performance comparison of two dense_random binaries."""
+"""Paired, checksum-gated performance comparison of two DiskForge binaries."""
 
 from __future__ import annotations
 

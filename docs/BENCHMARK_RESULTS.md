@@ -1,4 +1,4 @@
-# Dense-random optimization results
+# DiskForge optimization results
 
 Results collected on 2026-07-16 with the benchmark-snapshot release binary:
 

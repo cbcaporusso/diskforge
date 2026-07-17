@@ -1,4 +1,4 @@
-#include "dense_random/cli.hpp"
+#include "diskforge/cli.hpp"
 
 #include <charconv>
 #include <cmath>
@@ -10,7 +10,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace dense_random {
+namespace diskforge {
 namespace {
 
 template <typename Integer>
@@ -43,8 +43,8 @@ double parse_double(std::string_view text, std::string_view option) {
 void print_usage(std::ostream& output) {
     output
         << "Usage:\n"
-        << "  dense_random run [options]\n"
-        << "  dense_random self-test\n\n"
+        << "  diskforge run [options]\n"
+        << "  diskforge self-test\n\n"
         << "Core options:\n"
         << "  --engine scan-legacy|scan-fast|scan-omp|event|all  (default event)\n"
         << "  --seed UINT64                              (default 42)\n"
@@ -148,4 +148,4 @@ ParsedRunArguments parse_run_arguments(int argc,
     return parsed;
 }
 
-}  // namespace dense_random
+}  // namespace diskforge

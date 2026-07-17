@@ -1,5 +1,5 @@
-#include "dense_random/initialization.hpp"
-#include "dense_random/validation.hpp"
+#include "diskforge/initialization.hpp"
+#include "diskforge/validation.hpp"
 
 #include <bit>
 #include <cstdint>
@@ -11,12 +11,12 @@
 
 namespace {
 
-using dense_random::InitialConfiguration;
-using dense_random::Initializer;
-using dense_random::Parameters;
-using dense_random::checksum;
-using dense_random::final_oracle;
-using dense_random::initialize;
+using diskforge::InitialConfiguration;
+using diskforge::Initializer;
+using diskforge::Parameters;
+using diskforge::checksum;
+using diskforge::final_oracle;
+using diskforge::initialize;
 
 void require(bool condition, const std::string& message) {
     if (!condition) {

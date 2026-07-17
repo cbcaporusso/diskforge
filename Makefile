@@ -1,21 +1,25 @@
 CXX ?= g++
 
+PROGRAM := diskforge
+DEBUG_PROGRAM := diskforge_debug
+ASAN_PROGRAM := diskforge_asan
+
 COMMON_FLAGS := -std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow \
 	-Wformat=2 -fopenmp -ffp-contract=off
 RELEASE_FLAGS := -O3 -DNDEBUG -march=native -flto \
-	-flto-partition=one -DDENSE_RANDOM_BUILD_PROFILE=1
+	-flto-partition=one -DDISKFORGE_BUILD_PROFILE=1
 COLD_RELEASE_FLAGS := $(filter-out -flto -flto-partition=%,$(RELEASE_FLAGS))
 DEBUG_FLAGS := -O0 -g3 -D_GLIBCXX_ASSERTIONS \
-	-DDENSE_RANDOM_BUILD_PROFILE=2
+	-DDISKFORGE_BUILD_PROFILE=2
 ASAN_FLAGS := -O1 -g3 -fsanitize=address,undefined -fno-omit-frame-pointer \
-	-fno-sanitize-recover=all -DDENSE_RANDOM_BUILD_PROFILE=3
+	-fno-sanitize-recover=all -DDISKFORGE_BUILD_PROFILE=3
 INCLUDE_FLAGS := -Isrc
 # Release LTO code layout is sensitive to object order. This order is
 # intentional and is benchmarked after each numerical extraction.
-SOURCES := dense_random.cpp src/dense_random/validation.cpp \
-	src/dense_random/cell_list.cpp src/dense_random/cli.cpp \
-	src/dense_random/initialization.cpp src/dense_random/reference_overlap.cpp \
-	src/main.cpp src/dense_random/foundation.cpp src/dense_random/manifest.cpp
+SOURCES := diskforge.cpp src/diskforge/validation.cpp \
+	src/diskforge/cell_list.cpp src/diskforge/cli.cpp \
+	src/diskforge/initialization.cpp src/diskforge/reference_overlap.cpp \
+	src/main.cpp src/diskforge/foundation.cpp src/diskforge/manifest.cpp
 RELEASE_DIR := build/release
 DEBUG_DIR := build/debug
 ASAN_DIR := build/asan
@@ -37,52 +41,53 @@ DEPENDENCIES := $(RELEASE_OBJECTS:.o=.d) $(DEBUG_OBJECTS:.o=.d) \
 
 .SECONDARY: $(DEBUG_UNIT_TEST_OBJECTS) $(ASAN_UNIT_TEST_OBJECTS)
 
-$(DEBUG_DIR)/test_cli: $(DEBUG_DIR)/src/dense_random/foundation.o
+$(DEBUG_DIR)/test_cli: $(DEBUG_DIR)/src/diskforge/foundation.o
 
-$(ASAN_DIR)/test_cli: $(ASAN_DIR)/src/dense_random/foundation.o
+$(ASAN_DIR)/test_cli: $(ASAN_DIR)/src/diskforge/foundation.o
 
-$(DEBUG_DIR)/test_manifest: $(DEBUG_DIR)/src/dense_random/foundation.o
+$(DEBUG_DIR)/test_manifest: $(DEBUG_DIR)/src/diskforge/foundation.o
 
-$(ASAN_DIR)/test_manifest: $(ASAN_DIR)/src/dense_random/foundation.o
+$(ASAN_DIR)/test_manifest: $(ASAN_DIR)/src/diskforge/foundation.o
 
-$(DEBUG_DIR)/test_initialization: $(DEBUG_DIR)/src/dense_random/cell_list.o \
-	$(DEBUG_DIR)/src/dense_random/foundation.o \
-	$(DEBUG_DIR)/src/dense_random/validation.o
+$(DEBUG_DIR)/test_initialization: $(DEBUG_DIR)/src/diskforge/cell_list.o \
+	$(DEBUG_DIR)/src/diskforge/foundation.o \
+	$(DEBUG_DIR)/src/diskforge/validation.o
 
-$(ASAN_DIR)/test_initialization: $(ASAN_DIR)/src/dense_random/cell_list.o \
-	$(ASAN_DIR)/src/dense_random/foundation.o \
-	$(ASAN_DIR)/src/dense_random/validation.o
+$(ASAN_DIR)/test_initialization: $(ASAN_DIR)/src/diskforge/cell_list.o \
+	$(ASAN_DIR)/src/diskforge/foundation.o \
+	$(ASAN_DIR)/src/diskforge/validation.o
 
 BENCHMARK_SEEDS ?= 1:31
 BENCHMARK_REPEATS ?= 3
 BENCHMARK_RESULTS_DIR ?= results
+BENCHMARK_DOCS_DIR ?= docs/results
 PARITY_BASELINE ?=
 PARITY_SEEDS ?= 1:9,10:13
 PARITY_REPEATS ?= 3
 
 all: release
 
-release: dense_random
+release: $(PROGRAM)
 
-debug: dense_random_debug
+debug: $(DEBUG_PROGRAM)
 
-asan: dense_random_asan
+asan: $(ASAN_PROGRAM)
 
-dense_random: $(RELEASE_OBJECTS) Makefile
+$(PROGRAM): $(RELEASE_OBJECTS) Makefile
 	$(CXX) $(COMMON_FLAGS) $(RELEASE_FLAGS) $(CXXFLAGS) \
 		$(RELEASE_OBJECTS) -o $@ $(LDFLAGS)
 
-dense_random_debug: $(DEBUG_OBJECTS) Makefile
+$(DEBUG_PROGRAM): $(DEBUG_OBJECTS) Makefile
 	$(CXX) $(COMMON_FLAGS) $(DEBUG_FLAGS) $(CXXFLAGS) \
 		$(DEBUG_OBJECTS) -o $@ $(LDFLAGS)
 
-dense_random_asan: $(ASAN_OBJECTS) Makefile
+$(ASAN_PROGRAM): $(ASAN_OBJECTS) Makefile
 	$(CXX) $(COMMON_FLAGS) $(ASAN_FLAGS) $(CXXFLAGS) \
 		$(ASAN_OBJECTS) -o $@ $(LDFLAGS)
 
 # Manifest rendering is a cold orchestration path. Keeping it outside LTO
 # prevents optional provenance code from repartitioning hot simulation loops.
-$(RELEASE_DIR)/src/dense_random/manifest.o: src/dense_random/manifest.cpp Makefile
+$(RELEASE_DIR)/src/diskforge/manifest.o: src/diskforge/manifest.cpp Makefile
 	@mkdir -p $(dir $@)
 	$(CXX) $(COMMON_FLAGS) $(COLD_RELEASE_FLAGS) \
 		$(INCLUDE_FLAGS) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
@@ -103,18 +108,18 @@ $(ASAN_DIR)/%.o: %.cpp Makefile
 		$(CXXFLAGS) -MMD -MP -c $< -o $@
 
 $(DEBUG_DIR)/test_%: $(DEBUG_DIR)/tests/test_%.o \
-		$(DEBUG_DIR)/src/dense_random/%.o Makefile
+		$(DEBUG_DIR)/src/diskforge/%.o Makefile
 	$(CXX) $(COMMON_FLAGS) $(DEBUG_FLAGS) $(CXXFLAGS) \
 		$(filter %.o,$^) -o $@ $(LDFLAGS)
 
 $(ASAN_DIR)/test_%: $(ASAN_DIR)/tests/test_%.o \
-		$(ASAN_DIR)/src/dense_random/%.o Makefile
+		$(ASAN_DIR)/src/diskforge/%.o Makefile
 	$(CXX) $(COMMON_FLAGS) $(ASAN_FLAGS) $(CXXFLAGS) \
 		$(filter %.o,$^) -o $@ $(LDFLAGS)
 
-test: dense_random dense_random_debug
-	./dense_random self-test
-	OMP_NUM_THREADS=4 ./dense_random_debug self-test
+test: $(PROGRAM) $(DEBUG_PROGRAM)
+	./$(PROGRAM) self-test
+	OMP_NUM_THREADS=4 ./$(DEBUG_PROGRAM) self-test
 	$(MAKE) test-unit
 	$(MAKE) test-cli
 	./scripts/benchmark.py --self-test
@@ -146,17 +151,18 @@ test-reference: $(DEBUG_DIR)/test_reference_overlap
 test-validation: $(DEBUG_DIR)/test_validation
 	$(DEBUG_DIR)/test_validation
 
-test-cli: dense_random
+test-cli: $(PROGRAM)
 	python3 tests/test_cli.py
 
-asan-test: dense_random_asan $(ASAN_UNIT_TESTS)
-	OMP_NUM_THREADS=2 ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 ./dense_random_asan self-test
+asan-test: $(ASAN_PROGRAM) $(ASAN_UNIT_TESTS)
+	OMP_NUM_THREADS=2 ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 ./$(ASAN_PROGRAM) self-test
 	@for test in $(ASAN_UNIT_TESTS); do \
 		ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 "$$test" || exit $$?; \
 	done
 
-benchmark: dense_random
+benchmark: $(PROGRAM)
 	mkdir -p $(BENCHMARK_RESULTS_DIR)
+	mkdir -p $(BENCHMARK_DOCS_DIR)
 	./scripts/benchmark.py \
 		--engine scan-legacy --engine scan-fast --engine scan-omp --engine event \
 		--baseline scan-legacy --seeds $(BENCHMARK_SEEDS) \
@@ -166,30 +172,31 @@ benchmark: dense_random
 		--command-template '{program} run --engine {engine} --n {n} --seed {seed} --threads {threads} --json --no-output --skip-oracle' \
 		--overlaps-key '' --valid-key '' \
 		--json-out $(BENCHMARK_RESULTS_DIR)/primary_4096.json \
-		--markdown-out $(BENCHMARK_RESULTS_DIR)/primary_4096.md
+		--markdown-out $(BENCHMARK_DOCS_DIR)/primary_4096.md
 
-benchmark-smoke: dense_random
-	./dense_random run --engine all --particles 256 --seed 123456789 \
+benchmark-smoke: $(PROGRAM)
+	./$(PROGRAM) run --engine all --particles 256 --seed 123456789 \
 		--pf-in 0.35 --pf-end 0.45 --mc-sweeps 8 \
 		--compression-a 250 --epsilon-floor 0.001 --threads 6
 
-parity: dense_random
+parity: $(PROGRAM)
 	@if test -z "$(PARITY_BASELINE)"; then \
 		echo "ERROR: set PARITY_BASELINE to the pre-refactor executable" >&2; \
 		exit 2; \
 	fi
 	mkdir -p $(BENCHMARK_RESULTS_DIR)
+	mkdir -p $(BENCHMARK_DOCS_DIR)
 	./scripts/compare_binaries.py \
-		--baseline "$(PARITY_BASELINE)" --candidate ./dense_random \
+		--baseline "$(PARITY_BASELINE)" --candidate ./$(PROGRAM) \
 		--seeds $(PARITY_SEEDS) --repeats $(PARITY_REPEATS) \
 		--n 4096 --threads 6 --affinity 0-5 \
 		--env OMP_PROC_BIND=close --env OMP_PLACES=cores \
 		--timeout 600 \
 		--json-out $(BENCHMARK_RESULTS_DIR)/refactor_parity.json \
-		--markdown-out $(BENCHMARK_RESULTS_DIR)/refactor_parity.md
+		--markdown-out $(BENCHMARK_DOCS_DIR)/refactor_parity.md
 
 clean:
 	rm -rf build
-	rm -f dense_random dense_random_debug dense_random_asan dense_random_first_build
+	rm -f $(PROGRAM) $(DEBUG_PROGRAM) $(ASAN_PROGRAM) diskforge_first_build
 
 -include $(DEPENDENCIES)

@@ -1,4 +1,4 @@
-# Dense-random optimization benchmark plan
+# DiskForge optimization benchmark plan
 
 This plan is intentionally fixed before collecting headline timings. The source
 algorithm is stochastic and rejection-heavy, so a single wall-clock run is not
@@ -24,9 +24,9 @@ Results must be reported separately:
    different minimizer. These can be useful, but cannot inherit exact-trajectory
    claims from tiers 1-3.
 
-The unmodified `dense_random.cpp` snapshot is not itself a runnable baseline:
-`Disk_PBC.h`, `Cells_2D_PBC.h`, `Utils.h`, and their implementations were not
-provided. It is retained as `dense_random_legacy.cpp` for provenance.
+The historical source is not distributed with this repository and was not a
+runnable baseline: `Disk_PBC.h`, `Cells_2D_PBC.h`, `Utils.h`, and their
+implementations were not provided.
 
 ## Correctness gates
 

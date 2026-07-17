@@ -21,15 +21,15 @@
 #include <utility>
 #include <vector>
 
-#include "dense_random/app.hpp"
-#include "dense_random/cell_list.hpp"
-#include "dense_random/cli.hpp"
-#include "dense_random/foundation.hpp"
-#include "dense_random/initialization.hpp"
-#include "dense_random/manifest.hpp"
-#include "dense_random/overlap.hpp"
-#include "dense_random/reference_overlap.hpp"
-#include "dense_random/validation.hpp"
+#include "diskforge/app.hpp"
+#include "diskforge/cell_list.hpp"
+#include "diskforge/cli.hpp"
+#include "diskforge/foundation.hpp"
+#include "diskforge/initialization.hpp"
+#include "diskforge/manifest.hpp"
+#include "diskforge/overlap.hpp"
+#include "diskforge/reference_overlap.hpp"
+#include "diskforge/validation.hpp"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -37,7 +37,7 @@
 
 #include <unistd.h>
 
-namespace dense_random {
+namespace diskforge {
 
 using Clock = std::chrono::steady_clock;
 
@@ -1000,7 +1000,7 @@ bool positions_bitwise_equal(const RunResult& lhs, const RunResult& rhs) {
 std::string render_configuration(const RunResult& result,
                                  const Parameters& parameters) {
     std::ostringstream output;
-    output << "# dense_random C++20 configuration\n"
+    output << "# diskforge C++20 configuration\n"
            << "# engine " << engine_name(result.engine) << " seed " << parameters.seed << " N "
            << result.points.size() << " box " << std::setprecision(17) << result.box << " radius "
            << result.radius << "\n"
@@ -1185,7 +1185,7 @@ std::filesystem::path resolved_executable_path(
 std::vector<std::pair<std::string, std::string>>
 relevant_runtime_environment() {
     static constexpr std::array names{
-        "DENSE_RANDOM_VERIFY_REFERENCE",
+        "DISKFORGE_VERIFY_REFERENCE",
         "OMP_NUM_THREADS",
         "OMP_DYNAMIC",
         "OMP_PROC_BIND",
@@ -2017,4 +2017,4 @@ int app_main(int argc, char** argv) {
     }
 }
 
-}  // namespace dense_random
+}  // namespace diskforge

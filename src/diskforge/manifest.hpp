@@ -1,8 +1,8 @@
 #pragma once
 
-#include "dense_random/foundation.hpp"
-#include "dense_random/initialization.hpp"
-#include "dense_random/validation.hpp"
+#include "diskforge/foundation.hpp"
+#include "diskforge/initialization.hpp"
+#include "diskforge/validation.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace dense_random {
+namespace diskforge {
 
 struct RunManifestData {
     std::vector<std::string> argv;
@@ -35,4 +35,4 @@ struct RunManifestData {
 
 std::string render_run_manifest(const RunManifestData& data);
 
-}  // namespace dense_random
+}  // namespace diskforge

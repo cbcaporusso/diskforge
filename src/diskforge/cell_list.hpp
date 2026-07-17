@@ -1,6 +1,6 @@
 #pragma once
 
-#include "dense_random/foundation.hpp"
+#include "diskforge/foundation.hpp"
 
 #include <array>
 #include <cstddef>
@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace dense_random {
+namespace diskforge {
 
 class PeriodicCellList {
   public:
@@ -139,4 +139,4 @@ class PeriodicCellList {
     std::vector<std::size_t> particle_slot_;
 };
 
-}  // namespace dense_random
+}  // namespace diskforge

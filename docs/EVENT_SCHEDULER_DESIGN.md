@@ -1,4 +1,4 @@
-# Exact discrete collision scheduler
+# Exact discrete-radius event scheduler
 
 The compression schedule has only 2536 discrete radii. Between particle moves,
 pair distances are constant, so scanning all `N` particles at every radius is

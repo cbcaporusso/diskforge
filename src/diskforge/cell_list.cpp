@@ -1,11 +1,11 @@
-#include "dense_random/cell_list.hpp"
+#include "diskforge/cell_list.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
-namespace dense_random {
+namespace diskforge {
 namespace {
 
 // The grid owns this fixed metadata even when every cell is empty. Bounding it
@@ -228,4 +228,4 @@ int PeriodicCellList::fill_unique_neighbor_cells(int center,
     return count;
 }
 
-}  // namespace dense_random
+}  // namespace diskforge

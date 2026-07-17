@@ -1,6 +1,6 @@
-# Scientific scope and reporting contract
+# Scientific scope and reporting contract for DiskForge
 
-`dense_random` constructs non-overlapping periodic hard-disk configurations.
+DiskForge constructs non-overlapping periodic hard-disk configurations.
 It is a deterministic computational preparation and compression workflow once
 the executable, parameters, environment, and seed are fixed. It is not a
 physical dynamics integrator, and its work counters are not units of physical
@@ -29,7 +29,7 @@ and final packing fractions equal:
 
 ```bash
 ./scripts/lattice_memory.py \
-  --program ./dense_random \
+  --program ./diskforge \
   --seeds 1:9 \
   --sweeps 0,1,2,4,8,16,32,64,128,256 \
   --json-out results/lattice_memory.json
@@ -59,7 +59,7 @@ censor brackets without calling them confidence intervals:
 
 ```bash
 ./scripts/cap_sensitivity.py \
-  --program ./dense_random \
+  --program ./diskforge \
   --seeds 1:14 \
   --caps 100000,1000000,2000000,5000000,10000000 \
   --json-out results/cap_sensitivity.json

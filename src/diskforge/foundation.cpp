@@ -1,4 +1,4 @@
-#include "dense_random/foundation.hpp"
+#include "diskforge/foundation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace dense_random {
+namespace diskforge {
 
 std::string_view engine_name(Engine engine) {
     switch (engine) {
@@ -118,4 +118,4 @@ double initial_radius(const Parameters& parameters, double box) {
     return std::min(radius, parameters.final_radius);
 }
 
-}  // namespace dense_random
+}  // namespace diskforge

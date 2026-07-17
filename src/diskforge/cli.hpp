@@ -1,11 +1,11 @@
 #pragma once
 
-#include "dense_random/foundation.hpp"
+#include "diskforge/foundation.hpp"
 
 #include <iosfwd>
 #include <string>
 
-namespace dense_random {
+namespace diskforge {
 
 struct ParsedRunArguments {
     Parameters parameters;
@@ -17,4 +17,4 @@ ParsedRunArguments parse_run_arguments(int argc,
                                        char** argv,
                                        int first_option);
 
-}  // namespace dense_random
+}  // namespace diskforge

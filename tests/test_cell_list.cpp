@@ -1,4 +1,4 @@
-#include "dense_random/cell_list.hpp"
+#include "diskforge/cell_list.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,8 +13,8 @@
 
 namespace {
 
-using dense_random::PeriodicCellList;
-using dense_random::Point;
+using diskforge::PeriodicCellList;
+using diskforge::Point;
 
 void require(bool condition, const std::string& message) {
     if (!condition) {

@@ -31,7 +31,7 @@ from typing import Any, BinaryIO, Iterable, Mapping, Pattern, Sequence
 import benchmark
 
 
-SCHEMA_NAME = "dense_random.cap_sensitivity"
+SCHEMA_NAME = "diskforge.cap_sensitivity"
 SCHEMA_VERSION = 2
 DEFAULT_COMMAND_TEMPLATE = (
     "{program} run --engine {engine} --n {n} --seed {seed} "
@@ -85,7 +85,7 @@ RELEVANT_ENVIRONMENT_KEYS = frozenset(
 )
 RELEVANT_ENVIRONMENT_PREFIXES = (
     "BLIS_",
-    "DENSE_RANDOM_",
+    "DISKFORGE_",
     "GOMP_",
     "KMP_",
     "MALLOC_",
@@ -645,9 +645,9 @@ def run_case(
     record["executable_before"] = before
     try:
         with tempfile.TemporaryFile(
-            mode="w+b", prefix="dense-random-cap-stdout-"
+            mode="w+b", prefix="diskforge-cap-stdout-"
         ) as stdout_spool, tempfile.TemporaryFile(
-            mode="w+b", prefix="dense-random-cap-stderr-"
+            mode="w+b", prefix="diskforge-cap-stderr-"
         ) as stderr_spool:
             try:
                 completed = subprocess.run(
@@ -891,12 +891,12 @@ def build_summary(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Run dense_random at increasing relocation-trial caps and emit an "
+            "Run DiskForge at increasing relocation-trial caps and emit an "
             "auditable censoring report."
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--program", default="./dense_random")
+    parser.add_argument("--program", default="./diskforge")
     parser.add_argument("--engine", default="event")
     parser.add_argument("--n", type=int, default=4096)
     parser.add_argument("--threads", type=int, default=1)
@@ -1554,7 +1554,7 @@ def run_self_tests() -> None:
         "effective child environment ignored an override",
     )
 
-    with tempfile.TemporaryDirectory(prefix="dense-random-cap-sensitivity-test-") as temp:
+    with tempfile.TemporaryDirectory(prefix="diskforge-cap-sensitivity-test-") as temp:
         path = Path(temp) / "report.json"
         over_schedule = build_parser().parse_args(
             [

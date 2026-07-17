@@ -1,4 +1,4 @@
-#include "dense_random/foundation.hpp"
+#include "diskforge/foundation.hpp"
 
 #include <array>
 #include <bit>
@@ -14,11 +14,11 @@
 
 namespace {
 
-using dense_random::Engine;
-using dense_random::Initializer;
-using dense_random::Parameters;
-using dense_random::Point;
-using dense_random::ReproducibleRng;
+using diskforge::Engine;
+using diskforge::Initializer;
+using diskforge::Parameters;
+using diskforge::Point;
+using diskforge::ReproducibleRng;
 
 void require(bool condition, const std::string& message) {
     if (!condition) {
@@ -138,18 +138,18 @@ void test_periodic_geometry() {
     }
     for (const double value : values) {
         require(std::bit_cast<std::uint64_t>(
-                    dense_random::wrap_coordinate(value, box)) ==
+                    diskforge::wrap_coordinate(value, box)) ==
                     std::bit_cast<std::uint64_t>(reference_wrap(value, box)),
                 "periodic wrap differs from the floor reference");
     }
 
-    require(dense_random::minimum_image(5.0, 10.0) == 5.0 &&
-                dense_random::minimum_image(-5.0, 10.0) == -5.0,
+    require(diskforge::minimum_image(5.0, 10.0) == 5.0 &&
+                diskforge::minimum_image(-5.0, 10.0) == -5.0,
             "minimum-image half-box tie changed");
-    require(dense_random::minimum_image(
+    require(diskforge::minimum_image(
                 std::nextafter(5.0, std::numeric_limits<double>::infinity()),
                 10.0) < 0.0 &&
-                dense_random::minimum_image(
+                diskforge::minimum_image(
                     std::nextafter(-5.0,
                                    -std::numeric_limits<double>::infinity()),
                     10.0) > 0.0,
@@ -158,7 +158,7 @@ void test_periodic_geometry() {
     const Point lhs{0.1, 0.1};
     const Point rhs{9.9, 9.9};
     const double expected_component = 0.1 - 9.9 + 10.0;
-    require(dense_random::squared_distance(lhs, rhs, 10.0) ==
+    require(diskforge::squared_distance(lhs, rhs, 10.0) ==
                 2.0 * expected_component * expected_component,
             "periodic squared distance differs");
 }
@@ -173,26 +173,26 @@ void test_contact_guard() {
                 std::sqrt(distance_squared) == diameter,
             "contact regression no longer exercises guard fallback");
     std::uint64_t sqrt_calls = 0;
-    require(!dense_random::strict_overlap_from_squared(
+    require(!diskforge::strict_overlap_from_squared(
                 distance_squared, diameter, &sqrt_calls) &&
                 sqrt_calls == 1,
             "guarded contact predicate differs from strict source predicate");
-    require(!dense_random::strict_overlap_from_squared(
+    require(!diskforge::strict_overlap_from_squared(
                 std::nextafter(diameter * diameter,
                                std::numeric_limits<double>::infinity()),
                 diameter),
             "squared rejection guard accepted a separated pair");
 
     std::uint64_t cutoff_sqrt_calls = 0;
-    const dense_random::StrictOverlapCutoff cutoff =
-        dense_random::make_strict_overlap_cutoff(
+    const diskforge::StrictOverlapCutoff cutoff =
+        diskforge::make_strict_overlap_cutoff(
             diameter, &cutoff_sqrt_calls);
     require(cutoff_sqrt_calls == 1 &&
                 cutoff.first_nonoverlap_squared == distance_squared,
             "known contact transition produced the wrong cached cutoff");
-    require(!dense_random::strict_overlap_from_squared(
+    require(!diskforge::strict_overlap_from_squared(
                 distance_squared, cutoff) &&
-                dense_random::strict_overlap_from_squared(
+                diskforge::strict_overlap_from_squared(
                     std::nextafter(distance_squared, 0.0), cutoff) &&
                 cutoff_sqrt_calls == 1,
             "cached cutoff changed the strict contact boundary");
@@ -202,34 +202,34 @@ void test_contact_guard() {
         std::nextafter(tiny_diameter, 0.0) *
         std::nextafter(tiny_diameter, 0.0);
     const auto tiny_cutoff =
-        dense_random::make_strict_overlap_cutoff(tiny_diameter);
-    require(!dense_random::strict_overlap_from_squared(
+        diskforge::make_strict_overlap_cutoff(tiny_diameter);
+    require(!diskforge::strict_overlap_from_squared(
                 unsafe_squared, tiny_cutoff) &&
                 !(std::sqrt(unsafe_squared) < tiny_diameter),
             "cached cutoff mishandled a subnormal square");
 
     const double overflow_diameter = 0x1p+512;
     const auto overflow_cutoff =
-        dense_random::make_strict_overlap_cutoff(overflow_diameter);
-    require(dense_random::strict_overlap_from_squared(
+        diskforge::make_strict_overlap_cutoff(overflow_diameter);
+    require(diskforge::strict_overlap_from_squared(
                 std::numeric_limits<double>::max(), overflow_cutoff) &&
-                !dense_random::strict_overlap_from_squared(
+                !diskforge::strict_overlap_from_squared(
                     std::numeric_limits<double>::infinity(),
                     overflow_cutoff),
             "cached cutoff mishandled squared overflow");
 
     const auto zero_cutoff =
-        dense_random::make_strict_overlap_cutoff(0.0);
+        diskforge::make_strict_overlap_cutoff(0.0);
     const auto negative_cutoff =
-        dense_random::make_strict_overlap_cutoff(-1.0);
-    const auto nan_cutoff = dense_random::make_strict_overlap_cutoff(
+        diskforge::make_strict_overlap_cutoff(-1.0);
+    const auto nan_cutoff = diskforge::make_strict_overlap_cutoff(
         std::numeric_limits<double>::quiet_NaN());
-    require(!dense_random::strict_overlap_from_squared(0.0, zero_cutoff) &&
-                !dense_random::strict_overlap_from_squared(
+    require(!diskforge::strict_overlap_from_squared(0.0, zero_cutoff) &&
+                !diskforge::strict_overlap_from_squared(
                     0.0, negative_cutoff) &&
-                !dense_random::strict_overlap_from_squared(0.0, nan_cutoff) &&
-                !dense_random::strict_overlap_from_squared(-1.0, cutoff) &&
-                !dense_random::strict_overlap_from_squared(
+                !diskforge::strict_overlap_from_squared(0.0, nan_cutoff) &&
+                !diskforge::strict_overlap_from_squared(-1.0, cutoff) &&
+                !diskforge::strict_overlap_from_squared(
                     std::numeric_limits<double>::quiet_NaN(), cutoff),
             "cached cutoff changed defensive nonphysical-input semantics");
 }
@@ -247,7 +247,7 @@ void test_cached_contact_cutoff_fuzz() {
         const double diameter = std::bit_cast<double>(
             next_bits() & 0x7fffffffffffffffULL);
         const auto cutoff =
-            dense_random::make_strict_overlap_cutoff(diameter);
+            diskforge::make_strict_overlap_cutoff(diameter);
         const double rounded_square = diameter * diameter;
         const double previous_square =
             std::nextafter(rounded_square, 0.0);
@@ -268,7 +268,7 @@ void test_cached_contact_cutoff_fuzz() {
             const bool source =
                 std::sqrt(distance_squared) < diameter;
             const bool cached =
-                dense_random::strict_overlap_from_squared(
+                diskforge::strict_overlap_from_squared(
                     distance_squared, cutoff);
             require(source == cached,
                     "cached cutoff differs from sqrt source predicate");
@@ -283,9 +283,9 @@ void test_parameter_contract() {
                 parameters.threads == 0 && parameters.oracle_threads == 0 &&
                 parameters.initializer == Initializer::lattice_mc,
             "default parameter contract differs");
-    dense_random::validate_parameters(parameters);
-    const double box = dense_random::box_length(parameters);
-    const double radius = dense_random::initial_radius(parameters, box);
+    diskforge::validate_parameters(parameters);
+    const double box = diskforge::box_length(parameters);
+    const double radius = diskforge::initial_radius(parameters, box);
     require(std::bit_cast<std::uint64_t>(box) == 0x40524e4a86554ee4ULL &&
                 std::bit_cast<std::uint64_t>(radius) ==
                     0x3fdd363d1848dcbfULL,
@@ -296,45 +296,45 @@ void test_parameter_contract() {
     equal_fraction.initial_packing_fraction = 0.01;
     equal_fraction.final_packing_fraction = 0.01;
     equal_fraction.final_radius = 3.7;
-    const double equal_box = dense_random::box_length(equal_fraction);
+    const double equal_box = diskforge::box_length(equal_fraction);
     require(std::bit_cast<std::uint64_t>(
-                dense_random::initial_radius(equal_fraction, equal_box)) ==
+                diskforge::initial_radius(equal_fraction, equal_box)) ==
                 std::bit_cast<std::uint64_t>(equal_fraction.final_radius),
             "equal packing fractions did not preserve the exact target radius");
 
-    require(dense_random::parse_engine("scan-legacy") == Engine::scan_legacy &&
-                dense_random::parse_engine("scan-fast") == Engine::scan_fast &&
-                dense_random::parse_engine("scan-omp") == Engine::scan_omp &&
-                dense_random::parse_engine("event-fast") == Engine::event,
+    require(diskforge::parse_engine("scan-legacy") == Engine::scan_legacy &&
+                diskforge::parse_engine("scan-fast") == Engine::scan_fast &&
+                diskforge::parse_engine("scan-omp") == Engine::scan_omp &&
+                diskforge::parse_engine("event-fast") == Engine::event,
             "engine parser or compatibility alias differs");
-    require(dense_random::engine_name(Engine::event) == "event" &&
-                dense_random::parse_initializer("rsa") == Initializer::rsa &&
-                dense_random::initializer_name(Initializer::lattice_mc) ==
+    require(diskforge::engine_name(Engine::event) == "event" &&
+                diskforge::parse_initializer("rsa") == Initializer::rsa &&
+                diskforge::initializer_name(Initializer::lattice_mc) ==
                     "lattice-mc",
             "engine/initializer naming differs");
     require_throws<std::invalid_argument>(
-        [] { (void)dense_random::parse_engine("invalid"); },
+        [] { (void)diskforge::parse_engine("invalid"); },
         "unknown engine was accepted");
 
     parameters.particle_count = 0;
     require_throws<std::invalid_argument>(
-        [&] { dense_random::validate_parameters(parameters); },
+        [&] { diskforge::validate_parameters(parameters); },
         "zero particle count was accepted");
     parameters = Parameters{};
     parameters.initial_packing_fraction = 0.7;
     parameters.final_packing_fraction = 0.6;
     require_throws<std::invalid_argument>(
-        [&] { dense_random::validate_parameters(parameters); },
+        [&] { diskforge::validate_parameters(parameters); },
         "decreasing packing-fraction range was accepted");
     parameters = Parameters{};
     parameters.final_radius = std::numeric_limits<double>::infinity();
     require_throws<std::invalid_argument>(
-        [&] { (void)dense_random::box_length(parameters); },
+        [&] { (void)diskforge::box_length(parameters); },
         "non-finite derived box was accepted");
     parameters = Parameters{};
     parameters.oracle_threads = -1;
     require_throws<std::invalid_argument>(
-        [&] { dense_random::validate_parameters(parameters); },
+        [&] { diskforge::validate_parameters(parameters); },
         "negative oracle thread count was accepted");
 }
 
@@ -346,16 +346,16 @@ void test_compression_schedule_progress() {
 
     const double radius = 0.44095855184409843;
     const double increment =
-        dense_random::compression_increment(radius, parameters);
+        diskforge::compression_increment(radius, parameters);
     const double next =
-        dense_random::next_compression_radius(radius, parameters);
+        diskforge::next_compression_radius(radius, parameters);
     require(std::bit_cast<std::uint64_t>(increment) ==
                 0x3f60f782c4935bdaULL &&
                 std::bit_cast<std::uint64_t>(next) ==
                     0x3fdc5a993d4d1d45ULL,
             "compression schedule known answer differs");
 
-    require(dense_random::next_compression_radius(
+    require(diskforge::next_compression_radius(
                 std::nextafter(parameters.final_radius, 0.0), parameters) ==
                 parameters.final_radius,
             "compression schedule did not clamp to the exact target radius");
@@ -365,7 +365,7 @@ void test_compression_schedule_progress() {
     parameters.epsilon_floor = 1.0e-300;
     require_throws<std::runtime_error>(
         [&] {
-            (void)dense_random::next_compression_radius(
+            (void)diskforge::next_compression_radius(
                 9.0e149, parameters);
         },
         "non-advancing floating-point radius was accepted");
@@ -374,7 +374,7 @@ void test_compression_schedule_progress() {
     parameters.compression_a = std::numeric_limits<double>::infinity();
     parameters.epsilon_floor = std::numeric_limits<double>::infinity();
     require_throws<std::runtime_error>(
-        [&] { (void)dense_random::next_compression_radius(0.5, parameters); },
+        [&] { (void)diskforge::next_compression_radius(0.5, parameters); },
         "non-finite compression increment was accepted");
 }
 

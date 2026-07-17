@@ -277,7 +277,7 @@ def validate_run_manifest(
     """Lock the diagnostic run to its resolved v2 preparation parameters."""
 
     if (
-        manifest.get("schema") != "dense_random.run-manifest"
+        manifest.get("schema") != "diskforge.run-manifest"
         or manifest.get("schema_version") != 2
         or manifest.get("status") != "complete"
     ):
@@ -502,7 +502,7 @@ def finite_float(text: str, field: str) -> float:
 def state_fingerprint(
     points: Sequence[tuple[float, float]], radius: float, box: float
 ) -> str:
-    """Reproduce dense_random's 64-bit FNV state fingerprint exactly."""
+    """Reproduce diskforge's 64-bit FNV state fingerprint exactly."""
 
     offset_basis = 1469598103934665603
     prime = 1099511628211
@@ -533,7 +533,7 @@ def parse_configuration(
     expected_seed: int,
     expected_n: int,
 ) -> dict[str, Any]:
-    """Parse and strictly validate a dense_random coordinate artifact."""
+    """Parse and strictly validate a diskforge coordinate artifact."""
 
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -543,7 +543,7 @@ def parse_configuration(
         raise DiagnosticError(
             f"coordinate output has {len(lines)} lines; expected {expected_n + 3}"
         )
-    if lines[0] != "# dense_random C++20 configuration":
+    if lines[0] != "# diskforge C++20 configuration":
         raise DiagnosticError("coordinate output has an unknown format header")
     header = CONFIGURATION_HEADER.fullmatch(lines[1])
     if header is None:
@@ -1156,7 +1156,7 @@ def run_one(
         record["error"] = f"cannot identify executable before run: {error}"
         return record
     record["executable_before"] = executable_before
-    with tempfile.TemporaryDirectory(prefix="dense-random-lattice-memory-") as temp:
+    with tempfile.TemporaryDirectory(prefix="diskforge-lattice-memory-") as temp:
         coordinate_path = Path(temp) / "configuration.txt"
         manifest_path = Path(temp) / "run-manifest.json"
         stdout_path = Path(temp) / "stdout.bin"
@@ -1417,7 +1417,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=__doc__,
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--program", default="./dense_random")
+    parser.add_argument("--program", default="./diskforge")
     parser.add_argument("--engine", default="event", choices=(
         "scan-legacy", "scan-fast", "scan-omp", "event"
     ))
@@ -1695,7 +1695,7 @@ def run_self_test() -> None:
     with tempfile.TemporaryDirectory(prefix="lattice-memory-self-test-") as temp:
         path = Path(temp) / "configuration.txt"
         lines = [
-            "# dense_random C++20 configuration",
+            "# diskforge C++20 configuration",
             "# engine event seed 17 N 16 box 4 radius 0.20000000000000001",
             "# columns: particle x y radius",
         ]
@@ -1725,7 +1725,7 @@ def run_self_test() -> None:
         }
         manifest_path = Path(temp) / "run-manifest.json"
         manifest = {
-            "schema": "dense_random.run-manifest",
+            "schema": "diskforge.run-manifest",
             "schema_version": 2,
             "status": "complete",
             "parameters": {
@@ -1948,7 +1948,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     def write_progress(status: str, error: str | None = None) -> None:
         progress = {
-            "schema": "dense_random.lattice_memory",
+            "schema": "diskforge.lattice_memory",
             "schema_version": 1,
             "status": status,
             "report_kind": "campaign-progress",
@@ -2022,7 +2022,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         and records_evidence_valid
     )
     report: dict[str, Any] = {
-        "schema": "dense_random.lattice_memory",
+        "schema": "diskforge.lattice_memory",
         "schema_version": 1,
         "status": "complete",
         "report_kind": "final-analysis",

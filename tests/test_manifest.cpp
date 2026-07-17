@@ -1,4 +1,4 @@
-#include "dense_random/manifest.hpp"
+#include "diskforge/manifest.hpp"
 
 #include <cstdint>
 #include <iostream>
@@ -8,8 +8,8 @@
 
 namespace {
 
-using dense_random::RunManifestData;
-using dense_random::render_run_manifest;
+using diskforge::RunManifestData;
+using diskforge::render_run_manifest;
 
 void require(bool condition, const std::string& message) {
     if (!condition) {
@@ -19,9 +19,9 @@ void require(bool condition, const std::string& message) {
 
 void test_manifest_contract_and_escaping() {
     RunManifestData data;
-    data.argv = {"dense_random", "line\nquote\"slash\\"};
+    data.argv = {"diskforge", "line\nquote\"slash\\"};
     data.working_directory = "/tmp/work";
-    data.executable = "/tmp/dense_random";
+    data.executable = "/tmp/diskforge";
     data.parameters.seed = std::numeric_limits<std::uint64_t>::max();
     data.manifest_path = "manifest\".json";
     data.floating_point_rounding_mode = "to-nearest";
@@ -48,7 +48,7 @@ void test_manifest_contract_and_escaping() {
     const std::string rendered = render_run_manifest(data);
     require(
         rendered.starts_with(
-            "{\n  \"schema\":\"dense_random.run-manifest\",\n"
+            "{\n  \"schema\":\"diskforge.run-manifest\",\n"
             "  \"schema_version\":2,\n"
             "  \"status\":\"complete\","),
         "manifest schema preamble differs");

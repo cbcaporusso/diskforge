@@ -1,7 +1,7 @@
-#include "dense_random/initialization.hpp"
+#include "diskforge/initialization.hpp"
 
-#include "dense_random/cell_list.hpp"
-#include "dense_random/overlap.hpp"
+#include "diskforge/cell_list.hpp"
+#include "diskforge/overlap.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace dense_random {
+namespace diskforge {
 
 namespace {
 
@@ -180,4 +180,4 @@ InitialConfiguration initialize(const Parameters& parameters) {
     return initialize_rsa(parameters);
 }
 
-}  // namespace dense_random
+}  // namespace diskforge

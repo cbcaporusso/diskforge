@@ -1,12 +1,12 @@
 #pragma once
 
-#include "dense_random/foundation.hpp"
+#include "diskforge/foundation.hpp"
 
 #include <cstdint>
 #include <span>
 #include <vector>
 
-namespace dense_random {
+namespace diskforge {
 
 struct ReferenceOverlapScan {
     std::vector<int> representatives;
@@ -18,4 +18,4 @@ ReferenceOverlapScan scan_overlaps_reference(std::span<const Point> points,
                                              double radius,
                                              double box);
 
-}  // namespace dense_random
+}  // namespace diskforge

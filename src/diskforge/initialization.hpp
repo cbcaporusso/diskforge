@@ -1,12 +1,12 @@
 #pragma once
 
-#include "dense_random/foundation.hpp"
+#include "diskforge/foundation.hpp"
 
 #include <cstdint>
 #include <utility>
 #include <vector>
 
-namespace dense_random {
+namespace diskforge {
 
 struct InitStats {
     std::uint64_t trials = 0;
@@ -37,4 +37,4 @@ struct InitialConfiguration {
 
 InitialConfiguration initialize(const Parameters& parameters);
 
-}  // namespace dense_random
+}  // namespace diskforge
