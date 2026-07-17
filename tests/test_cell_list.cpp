@@ -385,7 +385,7 @@ void test_grid_allocation_limits() {
     require(ordinary_noninteger_grid.cell_size() == 2.5,
             "ordinary noninteger-ratio cell width changed");
 
-    constexpr std::size_t metadata_budget_bytes = 64U * 1024U * 1024U;
+    constexpr std::size_t metadata_budget_bytes = 128U * 1024U * 1024U;
     constexpr std::size_t metadata_bytes_per_cell =
         sizeof(std::vector<int>) + sizeof(std::array<int, 9>) + sizeof(int);
     constexpr std::size_t maximum_cells =
@@ -411,7 +411,7 @@ void test_grid_allocation_limits() {
         [first_axis_over_budget] {
             PeriodicCellList cells(static_cast<double>(first_axis_over_budget), 1.0, 0);
         },
-        "64 MiB fixed-metadata budget",
+        "128 MiB fixed-metadata budget",
         "first grid above the fixed-metadata budget was not rejected clearly");
 
     require_throws_containing<std::invalid_argument>(

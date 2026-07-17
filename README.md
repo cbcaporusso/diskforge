@@ -222,10 +222,10 @@ ensemble, dynamical, bitwise-portability, or restart claims.
 
 Linked-cell construction validates the squared grid size before allocating any
 grid vectors. It rejects grids whose empty fixed metadata (occupant-vector
-headers, nine-cell stencils, and stencil counts) would exceed 64 MiB, or whose
+headers, nine-cell stencils, and stencil counts) would exceed 128 MiB, or whose
 cell IDs would exceed the signed-integer representation, with
-`std::invalid_argument`. This ceiling is about one million empty cells on the
-supported 64-bit toolchain—roughly 190 times the default 4096-particle grid—so
+`std::invalid_argument`. This ceiling is about two million empty cells on the
+supported 64-bit toolchain—roughly 390 times the default 4096-particle grid—so
 normal trajectories and cell ordering are unchanged while pathological dilute
 geometries fail deterministically instead of through `std::bad_alloc`.
 

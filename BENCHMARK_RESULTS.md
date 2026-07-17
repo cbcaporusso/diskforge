@@ -85,6 +85,33 @@ regressed `event`/OpenMP, squared event scheduling changed unfavorable code
 layout despite exact states, and a persistent OpenMP team had a poor
 risk/reward balance for the serial-relaxation workload. They were not retained.
 
+### Post-audit cell-grid capacity change
+
+The fixed linked-cell metadata safety ceiling was subsequently raised from
+64 MiB to 128 MiB so the requested `N=1048576`, `PF=0.5` grid can retain its
+original 1283-by-1283 cell partition. This expands only the constructor's
+accepted allocation range; grids already accepted by the 64 MiB build use the
+same dimensions, ordering, and hot paths. The capacity-expanded release binary
+has SHA-256
+`2af285bdbc6e598d88151ff6c8ec73aff35373026cc5e6e262ab2a85350e3b06`.
+
+A fresh comparison against the final optimized 64 MiB binary covered the same
+11 completing seeds, three repeats, and four engines. All 132/132 pairs matched
+exactly in state, oracle, and every non-ignored counter, and every timing metric
+passed the predeclared 0.95 no-regression gate:
+
+| Engine | Compression ratio vs 64 MiB build (95% CI) | Process-wall ratio (95% CI) |
+|---|---:|---:|
+| `scan-legacy` | 0.9928 [0.9815, 1.0025] | 0.9930 [0.9816, 1.0026] |
+| `scan-fast` | 1.0013 [0.9969, 1.0055] | 1.0012 [0.9968, 1.0058] |
+| `scan-omp` | 0.9932 [0.9726, 1.0073] | 0.9931 [0.9725, 1.0075] |
+| `event` | 0.9978 [0.9962, 0.9991] | 0.9978 [0.9953, 1.0007] |
+
+An allocation smoke run at `N=1048576`, `PF=0.5`, and zero compression steps
+completed with 219364 KiB peak resident memory. This smoke establishes that the
+target grid can be allocated and validated; it is not a performance or
+completion claim for the full `PF=0.3 -> 0.5` protocol.
+
 ## Scientific sensitivity audits
 
 The preparation-memory campaign ran 8 seeds at each of 10 sweep counts from 0
@@ -269,6 +296,8 @@ Raw reports used for this summary:
 | Final parity Markdown | `f2d46e597ee9891e8fd46b81bcf8a29302c7163f990c28112276384d4ba964bc` |
 | Final oracle workflow JSON | `0c03a575dcc54c9632605b2c25b4d10873930f7494d37fd6025d89d7c875c6bf` |
 | Final oracle workflow Markdown | `eade3cec67243cb64b09064a7ed84b13e7297bbb74f0dfe8e797e6effa259257` |
+| 128 MiB capacity parity JSON | `6a784b561015a539c701f2eefe932ee40bf1d574e2d5c1e3582c7f3fa7aa5ae1` |
+| 128 MiB capacity parity Markdown | `5cd3f568a09db88b20fea31e582860c957af3dd55b54831fac0fcf92e9ad27bc` |
 | Lattice-memory JSON | `a6419339034a606bca0c079fc8818b8dca3bf4a82861faacb0ed621f0d28c90d` |
 | Cap-sensitivity JSON | `7ef8f7a2d8fdec795abb09e9dec487acf85e8a6d446f0fa37cd8f816a7f3e443` |
 

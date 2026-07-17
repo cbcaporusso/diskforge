@@ -9,10 +9,10 @@ namespace dense_random {
 namespace {
 
 // The grid owns this fixed metadata even when every cell is empty. Bounding it
-// at 64 MiB prevents an accidentally tiny cutoff from turning a dilute system
-// into an unbounded allocation, while retaining about one million cells on the
+// at 128 MiB prevents an accidentally tiny cutoff from turning a dilute system
+// into an unbounded allocation, while retaining about two million cells on the
 // usual 64-bit libstdc++ ABI.
-constexpr std::size_t kFixedCellMetadataBudgetBytes = 64U * 1024U * 1024U;
+constexpr std::size_t kFixedCellMetadataBudgetBytes = 128U * 1024U * 1024U;
 
 constexpr std::size_t kFixedMetadataBytesPerCell =
     sizeof(std::vector<int>) + sizeof(std::array<int, 9>) + sizeof(int);
@@ -181,7 +181,7 @@ std::size_t PeriodicCellList::compute_cell_count(int cells_per_axis) {
     }
     if (cell_count > kFixedCellMetadataBudgetBytes / kFixedMetadataBytesPerCell) {
         throw std::invalid_argument(
-            "cell grid exceeds the 64 MiB fixed-metadata budget");
+            "cell grid exceeds the 128 MiB fixed-metadata budget");
     }
     return cell_count;
 }
