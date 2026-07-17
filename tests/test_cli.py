@@ -447,6 +447,208 @@ class CliContractTests(unittest.TestCase):
                 self.assertLess(float(fields[2]), 5.2844363968080144)
                 self.assertEqual(float(fields[3]), 0.5)
 
+    def test_manifest_sidecar_contract_and_atomic_replacement(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+            manifest_path = Path(directory) / 'run "quoted".json'
+            coordinate_path = Path(directory) / "coordinates.txt"
+            manifest_path.write_text("pre-existing manifest sentinel\n")
+            coordinate_path.write_text("pre-existing coordinate sentinel\n")
+            maximum_seed = str(2**64 - 1)
+            completed = invoke(
+                "run",
+                "--engine",
+                "event",
+                *MICRO_OPTIONS,
+                "--seed",
+                maximum_seed,
+                "--json",
+                "--output",
+                str(coordinate_path),
+                "--manifest",
+                str(manifest_path),
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            result = parse_json_lines(completed.stdout)[0]
+            manifest = json.loads(manifest_path.read_text())
+            self.assertEqual(manifest["schema"], "dense_random.run-manifest")
+            self.assertEqual(manifest["schema_version"], 2)
+            self.assertEqual(manifest["status"], "complete")
+            self.assertEqual(
+                manifest["parameters"]["seed"], maximum_seed)
+            self.assertEqual(
+                manifest["parameters"]["engine_request"], "event")
+            self.assertEqual(
+                manifest["parameters"]["particle_count"], 16)
+            self.assertEqual(
+                manifest["parameters"]["oracle_threads_requested"], 0)
+            self.assertEqual(len(manifest["results"]), 1)
+            self.assertEqual(manifest["results"][0], result)
+            self.assertEqual(
+                manifest["initialization"]["state"]["n"], 16)
+            self.assertIn(
+                "actual_packing_fraction",
+                manifest["initialization"]["state"],
+            )
+            self.assertEqual(
+                manifest["initialization"]["state"][
+                    "requested_packing_fraction"
+                ],
+                0.35,
+            )
+            self.assertEqual(
+                manifest["initialization"]["rng"]["algorithm"],
+                "std::mt19937_64",
+            )
+            self.assertEqual(
+                manifest["initialization"]["rng"]["draws_consumed"],
+                manifest["initialization"]["statistics"]["rng_draws"],
+            )
+            self.assertRegex(
+                manifest["initialization"]["rng"][
+                    "continuation_probe_next_raw"
+                ],
+                r"^0x[0-9a-f]+$",
+            )
+            self.assertFalse(
+                manifest["initialization"]["rng"][
+                    "serialized_state_included"
+                ]
+            )
+            self.assertEqual(
+                manifest["artifacts"]["manifest"], str(manifest_path))
+            self.assertEqual(
+                manifest["artifacts"]["coordinates"],
+                [str(coordinate_path)],
+            )
+            self.assertEqual(manifest["build"]["profile"], "release")
+            self.assertIn(
+                "-ffp-contract=off",
+                manifest["build"]["nominal_profile_flags"],
+            )
+            self.assertFalse(
+                manifest["build"]["custom_build_overrides_recorded"])
+            self.assertTrue(coordinate_path.read_text().startswith(
+                "# dense_random C++20 configuration\n"))
+            self.assertFalse(any(
+                ".tmp." in path.name for path in Path(directory).iterdir()))
+
+    def test_manifest_resolves_path_invocation_to_running_executable(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+            root = Path(directory)
+            launcher = root / "from-path"
+            launcher.symlink_to(PROGRAM.resolve())
+            manifest_path = root / "path-run.json"
+            environment = os.environ.copy()
+            environment["PATH"] = (
+                str(root) + os.pathsep + environment.get("PATH", "")
+            )
+            completed = subprocess.run(
+                [
+                    launcher.name,
+                    "run",
+                    "--engine",
+                    "event",
+                    *MICRO_OPTIONS,
+                    "--json",
+                    "--manifest",
+                    str(manifest_path),
+                ],
+                cwd=root,
+                env=environment,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=10.0,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            executable = Path(
+                json.loads(manifest_path.read_text())["invocation"][
+                    "executable"
+                ]
+            )
+            self.assertTrue(executable.samefile(PROGRAM))
+
+    def test_manifest_failure_discards_coordinate_stage(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+            coordinate_path = Path(directory) / "coordinates.txt"
+            coordinate_path.write_bytes(b"coordinate sentinel\n")
+            manifest_path = Path(directory) / "manifest-directory"
+            manifest_path.mkdir()
+            completed = invoke(
+                "run",
+                "--engine",
+                "event",
+                *MICRO_OPTIONS,
+                "--json",
+                "--output",
+                str(coordinate_path),
+                "--manifest",
+                str(manifest_path),
+            )
+            self.assertEqual(completed.returncode, 2)
+            self.assertEqual(completed.stdout, "")
+            self.assertIn(
+                "ERROR: manifest path exists and is not a regular file:",
+                completed.stderr,
+            )
+            self.assertEqual(
+                coordinate_path.read_bytes(), b"coordinate sentinel\n")
+            self.assertTrue(manifest_path.is_dir())
+            self.assertFalse(any(
+                ".tmp." in path.name for path in Path(directory).iterdir()))
+
+    def test_manifest_and_coordinates_must_not_alias(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+            target = Path(directory) / "shared-target"
+            target.write_bytes(b"shared sentinel\n")
+            completed = invoke(
+                "run",
+                "--engine",
+                "event",
+                *MICRO_OPTIONS,
+                "--json",
+                "--output",
+                str(target),
+                "--manifest",
+                str(target),
+            )
+            self.assertEqual(completed.returncode, 2)
+            self.assertEqual(completed.stdout, "")
+            self.assertIn(
+                "ERROR: artifact paths alias each other:",
+                completed.stderr,
+            )
+            self.assertEqual(target.read_bytes(), b"shared sentinel\n")
+            self.assertEqual(list(Path(directory).iterdir()), [target])
+
+    def test_manifest_and_coordinates_reject_hard_link_aliases(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
+            coordinate_path = Path(directory) / "coordinates"
+            manifest_path = Path(directory) / "manifest-hard-link"
+            coordinate_path.write_bytes(b"shared sentinel\n")
+            manifest_path.hardlink_to(coordinate_path)
+            completed = invoke(
+                "run",
+                "--engine",
+                "event",
+                *MICRO_OPTIONS,
+                "--json",
+                "--output",
+                str(coordinate_path),
+                "--manifest",
+                str(manifest_path),
+            )
+            self.assertEqual(completed.returncode, 2)
+            self.assertEqual(completed.stdout, "")
+            self.assertIn(
+                "ERROR: artifact paths alias each other:",
+                completed.stderr,
+            )
+            self.assertEqual(
+                coordinate_path.read_bytes(), b"shared sentinel\n")
+            self.assertEqual(
+                manifest_path.read_bytes(), b"shared sentinel\n")
+
     def test_output_failure_emits_no_success_record(self) -> None:
         with tempfile.TemporaryDirectory(prefix="dense-random-cli-") as directory:
             target = Path(directory) / "existing-directory"

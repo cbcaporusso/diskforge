@@ -76,6 +76,21 @@ added for an `all` run). Coordinate sets are staged and checked before atomic
 replacement, and no success record is emitted if staging fails. See
 `./dense_random --help` for all controls.
 
+Use `--manifest run.json` for an opt-in schema-v2 reproducibility sidecar. It
+records the raw invocation, working directory and executable path, compiler and
+named Make-profile metadata, every resolved scientific/control parameter,
+initialization state and work statistics, an RNG continuation probe,
+initial/final state checksums,
+oracle results, complete per-engine JSON records, and artifact paths. Seeds are
+stored exactly as decimal strings in the authoritative parameter record; the
+unchanged result-line `seed` field remains a JSON integer and therefore requires
+an arbitrary-precision integer parser for values above 2^53. Nominal profile
+flags do not capture caller-supplied `CPPFLAGS`, `CXXFLAGS`, or `LDFLAGS`, and
+the continuation probe is not a serialized, restartable RNG state.
+Coordinate and manifest targets are all staged before publication, each is
+atomically replaced, and aliased targets are rejected. The separate renames do
+not claim multi-file transactional atomicity if a later publish itself fails.
+
 The primary `make benchmark` target uses `scripts/benchmark.py`, pins the six
 physical cores, randomizes adjacent baseline/candidate order, retains timeouts
 and nonzero exits, checksum-gates exact pairs, and reports clustered-bootstrap

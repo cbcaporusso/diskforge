@@ -2,24 +2,27 @@ CXX ?= g++
 
 COMMON_FLAGS := -std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow \
 	-Wformat=2 -fopenmp -ffp-contract=off
-RELEASE_FLAGS := -O3 -DNDEBUG -march=native -flto
-DEBUG_FLAGS := -O0 -g3 -D_GLIBCXX_ASSERTIONS
+RELEASE_FLAGS := -O3 -DNDEBUG -march=native -flto \
+	-flto-partition=one -DDENSE_RANDOM_BUILD_PROFILE=1
+COLD_RELEASE_FLAGS := $(filter-out -flto -flto-partition=%,$(RELEASE_FLAGS))
+DEBUG_FLAGS := -O0 -g3 -D_GLIBCXX_ASSERTIONS \
+	-DDENSE_RANDOM_BUILD_PROFILE=2
 ASAN_FLAGS := -O1 -g3 -fsanitize=address,undefined -fno-omit-frame-pointer \
-	-fno-sanitize-recover=all
+	-fno-sanitize-recover=all -DDENSE_RANDOM_BUILD_PROFILE=3
 INCLUDE_FLAGS := -Isrc
 # Release LTO code layout is sensitive to object order. This order is
 # intentional and is benchmarked after each numerical extraction.
 SOURCES := dense_random.cpp src/dense_random/validation.cpp \
 	src/dense_random/cell_list.cpp src/dense_random/cli.cpp \
 	src/dense_random/initialization.cpp src/dense_random/reference_overlap.cpp \
-	src/main.cpp src/dense_random/foundation.cpp
+	src/main.cpp src/dense_random/foundation.cpp src/dense_random/manifest.cpp
 RELEASE_DIR := build/release
 DEBUG_DIR := build/debug
 ASAN_DIR := build/asan
 RELEASE_OBJECTS := $(addprefix $(RELEASE_DIR)/,$(SOURCES:.cpp=.o))
 DEBUG_OBJECTS := $(addprefix $(DEBUG_DIR)/,$(SOURCES:.cpp=.o))
 ASAN_OBJECTS := $(addprefix $(ASAN_DIR)/,$(SOURCES:.cpp=.o))
-UNIT_TESTS := cell_list cli foundation initialization reference_overlap validation
+UNIT_TESTS := cell_list cli foundation initialization manifest reference_overlap validation
 DEBUG_UNIT_TEST_OBJECTS := $(UNIT_TESTS:%=$(DEBUG_DIR)/tests/test_%.o)
 ASAN_UNIT_TEST_OBJECTS := $(UNIT_TESTS:%=$(ASAN_DIR)/tests/test_%.o)
 DEBUG_UNIT_TESTS := $(UNIT_TESTS:%=$(DEBUG_DIR)/test_%)
@@ -29,7 +32,7 @@ DEPENDENCIES := $(RELEASE_OBJECTS:.o=.d) $(DEBUG_OBJECTS:.o=.d) \
 	$(ASAN_UNIT_TEST_OBJECTS:.o=.d)
 
 .PHONY: all release debug asan test test-unit test-cli test-cli-unit test-cell-list \
-	test-foundation test-initialization test-reference test-validation \
+	test-foundation test-initialization test-manifest test-reference test-validation \
 	asan-test benchmark benchmark-smoke parity clean
 
 .SECONDARY: $(DEBUG_UNIT_TEST_OBJECTS) $(ASAN_UNIT_TEST_OBJECTS)
@@ -37,6 +40,10 @@ DEPENDENCIES := $(RELEASE_OBJECTS:.o=.d) $(DEBUG_OBJECTS:.o=.d) \
 $(DEBUG_DIR)/test_cli: $(DEBUG_DIR)/src/dense_random/foundation.o
 
 $(ASAN_DIR)/test_cli: $(ASAN_DIR)/src/dense_random/foundation.o
+
+$(DEBUG_DIR)/test_manifest: $(DEBUG_DIR)/src/dense_random/foundation.o
+
+$(ASAN_DIR)/test_manifest: $(ASAN_DIR)/src/dense_random/foundation.o
 
 $(DEBUG_DIR)/test_initialization: $(DEBUG_DIR)/src/dense_random/cell_list.o \
 	$(DEBUG_DIR)/src/dense_random/foundation.o \
@@ -72,6 +79,13 @@ dense_random_debug: $(DEBUG_OBJECTS) Makefile
 dense_random_asan: $(ASAN_OBJECTS) Makefile
 	$(CXX) $(COMMON_FLAGS) $(ASAN_FLAGS) $(CXXFLAGS) \
 		$(ASAN_OBJECTS) -o $@ $(LDFLAGS)
+
+# Manifest rendering is a cold orchestration path. Keeping it outside LTO
+# prevents optional provenance code from repartitioning hot simulation loops.
+$(RELEASE_DIR)/src/dense_random/manifest.o: src/dense_random/manifest.cpp Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(COMMON_FLAGS) $(COLD_RELEASE_FLAGS) \
+		$(INCLUDE_FLAGS) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 $(RELEASE_DIR)/%.o: %.cpp Makefile
 	@mkdir -p $(dir $@)
@@ -120,6 +134,9 @@ test-foundation: $(DEBUG_DIR)/test_foundation
 
 test-initialization: $(DEBUG_DIR)/test_initialization
 	$(DEBUG_DIR)/test_initialization
+
+test-manifest: $(DEBUG_DIR)/test_manifest
+	$(DEBUG_DIR)/test_manifest
 
 test-reference: $(DEBUG_DIR)/test_reference_overlap
 	$(DEBUG_DIR)/test_reference_overlap

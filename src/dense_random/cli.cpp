@@ -59,12 +59,17 @@ void print_usage(std::ostream& output) {
         << "  --oracle-threads N                         O(N^2) oracle; 0 runtime, 1 serial\n"
         << "  --output PATH                              write final coordinates\n"
         << "  --no-output                                clear a preceding output path\n"
+        << "  --manifest PATH                            write reproducibility sidecar\n"
+        << "  --no-manifest                              clear a preceding manifest path\n"
         << "  --skip-oracle                              omit O(N^2) validation for timing\n"
         << "  --json                                     one JSON line per engine\n";
 }
 
-Parameters parse_run_arguments(int argc, char** argv, int first_option) {
-    Parameters parameters;
+ParsedRunArguments parse_run_arguments(int argc,
+                                       char** argv,
+                                       int first_option) {
+    ParsedRunArguments parsed;
+    Parameters& parameters = parsed.parameters;
     for (int index = first_option; index < argc; ++index) {
         const std::string_view option(argv[index]);
         const auto take_value = [&]() -> std::string_view {
@@ -123,6 +128,10 @@ Parameters parse_run_arguments(int argc, char** argv, int first_option) {
             parameters.output_path = std::string(take_value());
         } else if (option == "--no-output") {
             parameters.output_path.clear();
+        } else if (option == "--manifest") {
+            parsed.manifest_path = std::string(take_value());
+        } else if (option == "--no-manifest") {
+            parsed.manifest_path.clear();
         } else if (option == "--skip-oracle") {
             parameters.skip_oracle = true;
         } else if (option == "--json") {
@@ -136,7 +145,7 @@ Parameters parse_run_arguments(int argc, char** argv, int first_option) {
         }
     }
     validate_parameters(parameters);
-    return parameters;
+    return parsed;
 }
 
 }  // namespace dense_random

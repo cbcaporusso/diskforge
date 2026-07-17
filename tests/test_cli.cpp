@@ -13,6 +13,7 @@ namespace {
 
 using dense_random::Initializer;
 using dense_random::Parameters;
+using dense_random::ParsedRunArguments;
 using dense_random::parse_run_arguments;
 using dense_random::print_usage;
 
@@ -22,7 +23,7 @@ void require(bool condition, const std::string& message) {
     }
 }
 
-Parameters parse(std::vector<std::string> arguments) {
+ParsedRunArguments parse(std::vector<std::string> arguments) {
     std::vector<char*> argv;
     argv.reserve(arguments.size());
     for (std::string& argument : arguments) {
@@ -46,16 +47,18 @@ void require_throws_exact(Operation&& operation,
 }
 
 void test_defaults_and_all_options() {
-    const Parameters defaults = parse({"dense_random"});
+    const ParsedRunArguments defaults_parsed = parse({"dense_random"});
+    const Parameters& defaults = defaults_parsed.parameters;
     require(defaults.particle_count == 4096 && defaults.seed == 42 &&
                 defaults.engine == "event" &&
                 defaults.initializer == Initializer::lattice_mc &&
                 defaults.threads == 0 && defaults.oracle_threads == 0 &&
-                defaults.output_path.empty() && !defaults.json &&
+                defaults.output_path.empty() &&
+                defaults_parsed.manifest_path.empty() && !defaults.json &&
                 !defaults.skip_oracle,
             "CLI default parameter contract differs");
 
-    const Parameters configured = parse(
+    const ParsedRunArguments configured_parsed = parse(
         {"dense_random",
          "--engine",
          "all",
@@ -92,8 +95,14 @@ void test_defaults_and_all_options() {
          "--output",
          "configuration.txt",
          "--no-output",
+         "--manifest",
+         "discarded.json",
+         "--no-manifest",
+         "--manifest",
+         "manifest.json",
          "--skip-oracle",
          "--json"});
+    const Parameters& configured = configured_parsed.parameters;
     require(configured.engine == "all" &&
                 configured.seed == std::numeric_limits<std::uint64_t>::max() &&
                 configured.particle_count == 17 &&
@@ -110,13 +119,15 @@ void test_defaults_and_all_options() {
                 configured.max_compression_steps == 8 &&
                 configured.threads == 2 &&
                 configured.oracle_threads == 3 &&
-                configured.output_path.empty() && configured.skip_oracle &&
+                configured.output_path.empty() &&
+                configured_parsed.manifest_path == "manifest.json" &&
+                configured.skip_oracle &&
                 configured.json,
             "CLI option mapping differs");
 
     const Parameters aliases =
         parse({"dense_random", "--engine", "event-fast", "--n", "9",
-               "--output", "state.txt"});
+               "--output", "state.txt"}).parameters;
     require(aliases.engine == "event-fast" && aliases.particle_count == 9 &&
                 aliases.output_path == "state.txt",
             "CLI compatibility aliases differ");
@@ -170,6 +181,8 @@ void test_usage_contract() {
         "  --oracle-threads N                         O(N^2) oracle; 0 runtime, 1 serial\n"
         "  --output PATH                              write final coordinates\n"
         "  --no-output                                clear a preceding output path\n"
+        "  --manifest PATH                            write reproducibility sidecar\n"
+        "  --no-manifest                              clear a preceding manifest path\n"
         "  --skip-oracle                              omit O(N^2) validation for timing\n"
         "  --json                                     one JSON line per engine\n";
     require(output.str() == expected, "usage text contract differs");

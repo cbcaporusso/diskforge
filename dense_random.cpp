@@ -24,6 +24,7 @@
 #include "dense_random/cli.hpp"
 #include "dense_random/foundation.hpp"
 #include "dense_random/initialization.hpp"
+#include "dense_random/manifest.hpp"
 #include "dense_random/overlap.hpp"
 #include "dense_random/reference_overlap.hpp"
 #include "dense_random/validation.hpp"
@@ -1015,6 +1016,7 @@ std::string render_configuration(const RunResult& result,
 struct StagedConfiguration {
     std::filesystem::path target;
     std::filesystem::path temporary;
+    std::string artifact = "output";
 };
 
 StagedConfiguration stage_configuration(const RunResult& result,
@@ -1073,6 +1075,59 @@ StagedConfiguration stage_configuration(const RunResult& result,
     return {target, temporary};
 }
 
+StagedConfiguration stage_manifest(const std::string& content,
+                                    const std::string& path) {
+    static std::atomic<std::uint64_t> sequence{0};
+    const std::filesystem::path target(path);
+    std::error_code status_error;
+    const std::filesystem::file_status target_status =
+        std::filesystem::status(target, status_error);
+    if (status_error &&
+        status_error != std::errc::no_such_file_or_directory) {
+        throw std::runtime_error(
+            "cannot inspect manifest path " + path + ": " +
+            status_error.message());
+    }
+    if (!status_error && std::filesystem::exists(target_status) &&
+        !std::filesystem::is_regular_file(target_status)) {
+        throw std::runtime_error(
+            "manifest path exists and is not a regular file: " + path);
+    }
+    std::filesystem::path temporary = target;
+    temporary += ".tmp." + std::to_string(static_cast<long long>(::getpid())) +
+                 "." + std::to_string(sequence.fetch_add(1));
+    if (content.size() >
+        static_cast<std::size_t>(
+            std::numeric_limits<std::streamsize>::max())) {
+        throw std::runtime_error(
+            "run manifest exceeds stream size limits");
+    }
+    std::ofstream output(
+        temporary, std::ios::binary | std::ios::out | std::ios::trunc);
+    if (!output) {
+        throw std::runtime_error(
+            "cannot stage manifest file " + path + " via " +
+            temporary.string());
+    }
+    output.write(content.data(), static_cast<std::streamsize>(content.size()));
+    output.flush();
+    if (!output) {
+        output.close();
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+        throw std::runtime_error(
+            "failed while staging manifest file: " + path);
+    }
+    output.close();
+    if (output.fail()) {
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+        throw std::runtime_error(
+            "failed to close staged manifest file: " + path);
+    }
+    return {target, temporary, "manifest"};
+}
+
 void discard_staged_configurations(
     const std::vector<StagedConfiguration>& staged) noexcept {
     for (const StagedConfiguration& output : staged) {
@@ -1088,10 +1143,64 @@ void publish_staged_configurations(
         std::filesystem::rename(output.temporary, output.target, error);
         if (error) {
             throw std::runtime_error(
-                "cannot publish output file " + output.target.string() +
+                "cannot publish " + output.artifact + " file " +
+                output.target.string() +
                 ": " + error.message());
         }
         output.temporary.clear();
+    }
+}
+
+std::filesystem::path normalized_artifact_path(
+    const std::string& path) {
+    std::error_code error;
+    std::filesystem::path absolute =
+        std::filesystem::absolute(path, error);
+    if (error) {
+        throw std::runtime_error(
+            "cannot resolve artifact path " + path + ": " +
+            error.message());
+    }
+    std::filesystem::path normalized =
+        std::filesystem::weakly_canonical(absolute, error);
+    if (error) {
+        normalized = absolute.lexically_normal();
+    }
+    return normalized;
+}
+
+std::filesystem::path resolved_executable_path(
+    const char* invoked_path) {
+    std::error_code error;
+    const std::filesystem::path proc_target =
+        std::filesystem::read_symlink("/proc/self/exe", error);
+    if (!error && !proc_target.empty()) {
+        return normalized_artifact_path(proc_target.string());
+    }
+    return normalized_artifact_path(invoked_path);
+}
+
+void require_distinct_artifact_paths(
+    const std::vector<std::string>& paths) {
+    std::vector<std::filesystem::path> normalized;
+    normalized.reserve(paths.size());
+    for (const std::string& path : paths) {
+        const std::filesystem::path candidate =
+            normalized_artifact_path(path);
+        for (std::size_t previous = 0;
+             previous < normalized.size(); ++previous) {
+            std::error_code equivalent_error;
+            const bool equivalent =
+                std::filesystem::equivalent(
+                    candidate, normalized[previous], equivalent_error);
+            if (candidate == normalized[previous] ||
+                (!equivalent_error && equivalent)) {
+                throw std::invalid_argument(
+                    "artifact paths alias each other: " +
+                    paths[previous] + " and " + path);
+            }
+        }
+        normalized.push_back(candidate);
     }
 }
 
@@ -1167,11 +1276,11 @@ void print_result(const RunResult& result, const Parameters& parameters) {
               << " rng_draws=" << counters.rng_draws << '\n';
 }
 
-void print_json_result(const RunResult& result,
-                       const InitialConfiguration& initial,
-                       const OracleResult& initial_oracle,
-                       const Parameters& parameters,
-                       const RunResult* baseline) {
+std::string render_json_result(const RunResult& result,
+                               const InitialConfiguration& initial,
+                               const OracleResult& initial_oracle,
+                               const Parameters& parameters,
+                               const RunResult* baseline) {
     const bool validation_performed = initial_oracle.performed && result.oracle.performed;
     const double validation_seconds =
         validation_performed ? initial_oracle.seconds + result.oracle.seconds : 0.0;
@@ -1181,8 +1290,9 @@ void print_json_result(const RunResult& result,
         static_cast<double>(result.points.size()) * kPi * result.radius * result.radius /
         (result.box * result.box);
     const Counters& counters = result.counters;
+    std::ostringstream output;
 
-    std::cout << std::setprecision(17) << '{'
+    output << std::setprecision(17) << '{'
               << "\"engine\":\"" << engine_name(result.engine) << "\","
               << "\"initializer\":\"" << initializer_name(parameters.initializer) << "\","
               << "\"n\":" << result.points.size() << ','
@@ -1205,26 +1315,26 @@ void print_json_result(const RunResult& result,
               << "\"checksum\":\"0x" << std::hex << result.state_checksum << std::dec << "\"},"
               << "\"valid\":";
     if (validation_performed) {
-        std::cout << (result.oracle.overlapping_pairs == 0 ? "true" : "false");
+        output << (result.oracle.overlapping_pairs == 0 ? "true" : "false");
     } else {
-        std::cout << "null";
+        output << "null";
     }
-    std::cout << ",\"oracle\":";
+    output << ",\"oracle\":";
     if (validation_performed) {
-        std::cout << '{'
+        output << '{'
                   << "\"pairs\":" << result.oracle.pairs_checked << ','
                   << "\"overlaps\":" << result.oracle.overlapping_pairs << ','
                   << "\"minimum_distance\":";
         if (std::isfinite(result.oracle.minimum_distance)) {
-            std::cout << result.oracle.minimum_distance;
+            output << result.oracle.minimum_distance;
         } else {
-            std::cout << "null";
+            output << "null";
         }
-        std::cout << '}';
+        output << '}';
     } else {
-        std::cout << "null";
+        output << "null";
     }
-    std::cout << ",\"counters\":{"
+    output << ",\"counters\":{"
               << "\"steps\":" << counters.compression_steps << ','
               << "\"overlap_particle_scans\":" << counters.overlap_particle_scans << ','
               << "\"representatives\":" << counters.representatives << ','
@@ -1260,7 +1370,7 @@ void print_json_result(const RunResult& result,
               << "\"anchor_writes\":" << counters.anchor_writes << ','
               << "\"rng_draws\":" << counters.rng_draws << '}';
     if (baseline != nullptr) {
-        std::cout << ",\"comparison\":{"
+        output << ",\"comparison\":{"
                   << "\"baseline\":\"" << engine_name(baseline->engine) << "\","
                   << "\"speedup\":" << baseline->seconds / result.seconds << ','
                   << "\"bitwise_equal\":"
@@ -1268,7 +1378,11 @@ void print_json_result(const RunResult& result,
                   << "\"max_coordinate_difference\":"
                   << maximum_coordinate_difference(*baseline, result) << '}';
     }
-    std::cout << "}\n";
+    output << '}';
+    if (!output) {
+        throw std::runtime_error("failed to render JSON result");
+    }
+    return output.str();
 }
 
 void require(bool condition, std::string_view message) {
@@ -1676,7 +1790,10 @@ int self_test() {
     return 0;
 }
 
-int run_command(const Parameters& parameters) {
+int run_command(const Parameters& parameters,
+                const std::string& manifest_path,
+                int argc,
+                char** argv) {
     const InitialConfiguration initial = initialize(parameters);
     OracleResult initial_oracle;
     if (!parameters.skip_oracle) {
@@ -1705,17 +1822,79 @@ int run_command(const Parameters& parameters) {
                           result.oracle.overlapping_pairs != 0);
     }
 
+    std::vector<std::string> rendered_results;
+    if (parameters.json || !manifest_path.empty()) {
+        rendered_results.reserve(results.size());
+        for (std::size_t index = 0; index < results.size(); ++index) {
+            const RunResult* baseline =
+                results.size() > 1 && index > 0
+                    ? &results.front()
+                    : nullptr;
+            rendered_results.push_back(render_json_result(
+                results[index], initial, initial_oracle,
+                parameters, baseline));
+        }
+    }
+
+    std::vector<std::string> coordinate_paths;
+    if (!parameters.output_path.empty()) {
+        coordinate_paths.reserve(results.size());
+        for (const RunResult& result : results) {
+            std::string path = parameters.output_path;
+            if (results.size() > 1) {
+                path += "." + std::string(engine_name(result.engine));
+            }
+            coordinate_paths.push_back(std::move(path));
+        }
+    }
+
     std::vector<StagedConfiguration> staged;
-    if (!oracle_failure && !parameters.output_path.empty()) {
+    if (!oracle_failure &&
+        (!coordinate_paths.empty() ||
+         !manifest_path.empty())) {
         try {
-            staged.reserve(results.size());
-            for (const RunResult& result : results) {
-                std::string path = parameters.output_path;
-                if (results.size() > 1) {
-                    path += "." + std::string(engine_name(result.engine));
+            std::vector<std::string> artifact_paths =
+                coordinate_paths;
+            if (!manifest_path.empty()) {
+                artifact_paths.push_back(manifest_path);
+            }
+            require_distinct_artifact_paths(artifact_paths);
+
+            staged.reserve(artifact_paths.size());
+            for (std::size_t index = 0;
+                 index < coordinate_paths.size(); ++index) {
+                staged.push_back(stage_configuration(
+                    results[index], parameters,
+                    coordinate_paths[index]));
+            }
+            if (!manifest_path.empty()) {
+                RunManifestData manifest;
+                manifest.argv.reserve(static_cast<std::size_t>(argc));
+                for (int index = 0; index < argc; ++index) {
+                    manifest.argv.emplace_back(argv[index]);
                 }
-                staged.push_back(
-                    stage_configuration(result, parameters, path));
+                manifest.working_directory =
+                    std::filesystem::current_path().string();
+                manifest.executable =
+                    resolved_executable_path(argv[0]).string();
+                manifest.manifest_path = manifest_path;
+                manifest.parameters = parameters;
+                manifest.initial_particle_count =
+                    initial.points.size();
+                manifest.initial_box = initial.box;
+                manifest.initial_radius = initial.radius;
+                manifest.initial_checksum = checksum(
+                    initial.points, initial.radius, initial.box);
+                ReproducibleRng continuation =
+                    initial.rng_after_initialization;
+                manifest.next_rng_raw = continuation.raw();
+                manifest.initialization = initial.stats;
+                manifest.initial_oracle = initial_oracle;
+                manifest.result_json_objects = rendered_results;
+                manifest.coordinate_paths = coordinate_paths;
+                staged.push_back(stage_manifest(
+                    render_run_manifest(manifest),
+                    manifest_path));
             }
             publish_staged_configurations(staged);
         } catch (...) {
@@ -1730,9 +1909,7 @@ int run_command(const Parameters& parameters) {
     for (std::size_t index = 0; index < results.size(); ++index) {
         const RunResult& result = results[index];
         if (parameters.json) {
-            const RunResult* baseline =
-                results.size() > 1 && index > 0 ? &results.front() : nullptr;
-            print_json_result(result, initial, initial_oracle, parameters, baseline);
+            std::cout << rendered_results[index] << '\n';
         } else {
             print_result(result, parameters);
         }
@@ -1772,10 +1949,16 @@ int app_main(int argc, char** argv) {
                 return 0;
             }
             if (command == "run") {
-                return run_command(parse_run_arguments(argc, argv, 2));
+                const ParsedRunArguments parsed =
+                    parse_run_arguments(argc, argv, 2);
+                return run_command(
+                    parsed.parameters, parsed.manifest_path, argc, argv);
             }
         }
-        return run_command(parse_run_arguments(argc, argv, 1));
+        const ParsedRunArguments parsed =
+            parse_run_arguments(argc, argv, 1);
+        return run_command(
+            parsed.parameters, parsed.manifest_path, argc, argv);
     } catch (const std::exception& error) {
         std::cerr << "ERROR: " << error.what() << '\n';
         return 2;
