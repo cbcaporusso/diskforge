@@ -119,6 +119,8 @@ test: dense_random dense_random_debug
 	$(MAKE) test-cli
 	./scripts/benchmark.py --self-test
 	./scripts/compare_binaries.py --self-test
+	./scripts/cap_sensitivity.py --self-test
+	./scripts/lattice_memory.py --self-test
 
 test-unit: $(DEBUG_UNIT_TESTS)
 	@for test in $(DEBUG_UNIT_TESTS); do "$$test" || exit $$?; done

@@ -1352,7 +1352,12 @@ def validate_distinct_output_paths(
 
 
 def atomic_replace_text(path: Path, text: str) -> None:
-    """Durably stage ``text`` beside ``path`` and atomically replace ``path``."""
+    """Stage ``text`` beside ``path`` and atomically replace it.
+
+    The temporary file is flushed and fsynced before replacement. The parent
+    directory is not fsynced, so this guarantees atomic visibility but does not
+    claim crash durability.
+    """
 
     path = path.expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
