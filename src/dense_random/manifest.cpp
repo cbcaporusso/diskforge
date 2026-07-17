@@ -72,7 +72,8 @@ void write_nominal_profile_flags(std::ostream& output) {
     output << "[\"-std=c++20\",\"-fopenmp\",\"-ffp-contract=off\"";
     switch (DENSE_RANDOM_BUILD_PROFILE) {
         case 1:
-            output << ",\"-O3\",\"-DNDEBUG\",\"-march=native\",\"-flto\"";
+            output << ",\"-O3\",\"-DNDEBUG\",\"-march=native\",\"-flto\","
+                      "\"-flto-partition=one\"";
             break;
         case 2:
             output << ",\"-O0\",\"-g3\",\"-D_GLIBCXX_ASSERTIONS\"";
@@ -96,6 +97,7 @@ void write_oracle(std::ostream& output,
     }
     output << "{\"pairs\":" << oracle.pairs_checked
            << ",\"overlaps\":" << oracle.overlapping_pairs
+           << ",\"threads_used\":" << oracle.threads_used
            << ",\"minimum_distance\":";
     if (std::isfinite(oracle.minimum_distance)) {
         output << oracle.minimum_distance;
@@ -129,7 +131,17 @@ std::string render_run_manifest(const RunManifestData& data) {
     output << "],\"working_directory\":"
            << json_escape(data.working_directory)
            << ",\"executable\":" << json_escape(data.executable)
-           << "},\n"
+           << ",\"selected_environment\":{";
+    for (std::size_t index = 0;
+         index < data.environment.size(); ++index) {
+        if (index != 0) {
+            output << ',';
+        }
+        output << json_escape(data.environment[index].first)
+               << ':'
+               << json_escape(data.environment[index].second);
+    }
+    output << "}},\n"
            << "  \"build\":{\"compiler\":" << json_escape(__VERSION__)
            << ",\"cplusplus\":" << __cplusplus
            << ",\"openmp\":";
@@ -149,6 +161,17 @@ std::string render_run_manifest(const RunManifestData& data) {
     write_nominal_profile_flags(output);
     output << ",\"custom_build_overrides_recorded\":false";
     output << "},\n"
+           << "  \"runtime\":{\"floating_point\":{"
+           << "\"rounding_mode\":"
+           << json_escape(data.floating_point_rounding_mode)
+           << ",\"double_is_iec559\":"
+           << (std::numeric_limits<double>::is_iec559
+                   ? "true" : "false")
+           << ",\"double_digits\":"
+           << std::numeric_limits<double>::digits
+           << ",\"long_double_digits\":"
+           << std::numeric_limits<long double>::digits
+           << "}},\n"
            << "  \"parameters\":{"
            << "\"engine_request\":" << json_escape(data.parameters.engine)
            << ",\"initializer\":"

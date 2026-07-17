@@ -127,14 +127,16 @@ OracleResult final_oracle(std::span<const Point> points,
 #endif
     std::vector<OraclePartial> partials(
         static_cast<std::size_t>(team_size));
+    int actual_team_size = 1;
 
 #ifdef _OPENMP
     if (team_size > 1) {
         const OmpDynamicScope dynamic_scope;
-#pragma omp parallel num_threads(team_size)
+#pragma omp parallel num_threads(team_size) shared(actual_team_size)
         {
             const int thread = omp_get_thread_num();
-            const int actual_team_size = omp_get_num_threads();
+#pragma omp single
+            { actual_team_size = omp_get_num_threads(); }
             scan_oracle_partition(
                 points, long_box, half_box, diameter,
                 static_cast<std::size_t>(thread),
@@ -147,6 +149,7 @@ OracleResult final_oracle(std::span<const Point> points,
         scan_oracle_partition(
             points, long_box, half_box, diameter, 0, 1, partials[0]);
     }
+    result.threads_used = actual_team_size;
 
     long double minimum =
         std::numeric_limits<long double>::infinity();

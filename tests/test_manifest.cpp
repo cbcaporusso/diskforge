@@ -24,6 +24,8 @@ void test_manifest_contract_and_escaping() {
     data.executable = "/tmp/dense_random";
     data.parameters.seed = std::numeric_limits<std::uint64_t>::max();
     data.manifest_path = "manifest\".json";
+    data.floating_point_rounding_mode = "to-nearest";
+    data.environment = {{"OMP_PLACES", "cores\"quoted"}};
     data.parameters.output_path = "coordinates.txt";
     data.initial_particle_count = 2;
     data.initial_box = 10.0;
@@ -53,6 +55,15 @@ void test_manifest_contract_and_escaping() {
     require(
         rendered.find("line\\nquote\\\"slash\\\\") != std::string::npos,
         "manifest JSON string escaping differs");
+    require(
+        rendered.find(
+            "\"selected_environment\":{\"OMP_PLACES\":"
+            "\"cores\\\"quoted\"}") != std::string::npos,
+        "manifest selected environment differs");
+    require(
+        rendered.find("\"rounding_mode\":\"to-nearest\"") !=
+            std::string::npos,
+        "manifest floating-point runtime differs");
     require(
         rendered.find("\"seed\":\"18446744073709551615\"") !=
             std::string::npos,

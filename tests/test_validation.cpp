@@ -112,10 +112,15 @@ void test_parallel_oracle_equivalence() {
 
     const OracleResult serial =
         final_oracle(points, radius, box, 1);
+    require(serial.threads_used == 1,
+            "serial oracle did not report one worker");
     for (const int threads : std::vector<int>{2, 3, 4, 0, 3}) {
         const OracleResult parallel =
             final_oracle(points, radius, box, threads);
-        require(parallel.performed == serial.performed &&
+        require(parallel.threads_used >= 1 &&
+                    (threads == 0 ||
+                     parallel.threads_used <= threads) &&
+                    parallel.performed == serial.performed &&
                     parallel.pairs_checked == serial.pairs_checked &&
                     parallel.overlapping_pairs ==
                         serial.overlapping_pairs &&

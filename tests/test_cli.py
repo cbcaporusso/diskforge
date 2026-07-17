@@ -466,6 +466,7 @@ class CliContractTests(unittest.TestCase):
                 str(coordinate_path),
                 "--manifest",
                 str(manifest_path),
+                env={"OMP_WAIT_POLICY": "PASSIVE"},
             )
             self.assertEqual(completed.returncode, 0, completed.stderr)
             result = parse_json_lines(completed.stdout)[0]
@@ -473,6 +474,19 @@ class CliContractTests(unittest.TestCase):
             self.assertEqual(manifest["schema"], "dense_random.run-manifest")
             self.assertEqual(manifest["schema_version"], 2)
             self.assertEqual(manifest["status"], "complete")
+            self.assertEqual(
+                manifest["invocation"]["selected_environment"][
+                    "OMP_WAIT_POLICY"
+                ],
+                "PASSIVE",
+            )
+            self.assertEqual(
+                manifest["runtime"]["floating_point"]["rounding_mode"],
+                "to-nearest",
+            )
+            self.assertTrue(
+                manifest["runtime"]["floating_point"]["double_is_iec559"]
+            )
             self.assertEqual(
                 manifest["parameters"]["seed"], maximum_seed)
             self.assertEqual(
@@ -503,6 +517,9 @@ class CliContractTests(unittest.TestCase):
                 manifest["initialization"]["rng"]["draws_consumed"],
                 manifest["initialization"]["statistics"]["rng_draws"],
             )
+            self.assertGreaterEqual(
+                manifest["initialization"]["oracle"]["threads_used"], 1
+            )
             self.assertRegex(
                 manifest["initialization"]["rng"][
                     "continuation_probe_next_raw"
@@ -523,6 +540,10 @@ class CliContractTests(unittest.TestCase):
             self.assertEqual(manifest["build"]["profile"], "release")
             self.assertIn(
                 "-ffp-contract=off",
+                manifest["build"]["nominal_profile_flags"],
+            )
+            self.assertIn(
+                "-flto-partition=one",
                 manifest["build"]["nominal_profile_flags"],
             )
             self.assertFalse(

@@ -3,9 +3,11 @@
 #include <atomic>
 #include <bit>
 #include <chrono>
+#include <cfenv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -1180,6 +1182,52 @@ std::filesystem::path resolved_executable_path(
     return normalized_artifact_path(invoked_path);
 }
 
+std::vector<std::pair<std::string, std::string>>
+relevant_runtime_environment() {
+    static constexpr std::array names{
+        "DENSE_RANDOM_VERIFY_REFERENCE",
+        "OMP_NUM_THREADS",
+        "OMP_DYNAMIC",
+        "OMP_PROC_BIND",
+        "OMP_PLACES",
+        "OMP_WAIT_POLICY",
+        "OMP_THREAD_LIMIT",
+        "OMP_SCHEDULE",
+        "GOMP_CPU_AFFINITY",
+        "KMP_AFFINITY",
+        "LD_LIBRARY_PATH",
+        "LANG",
+        "LC_ALL",
+        "LC_NUMERIC",
+        "TZ",
+    };
+    std::vector<std::pair<std::string, std::string>> values;
+    values.reserve(names.size());
+    for (const std::string_view name : names) {
+        const std::string owned_name(name);
+        if (const char* value = std::getenv(owned_name.c_str());
+            value != nullptr) {
+            values.emplace_back(owned_name, value);
+        }
+    }
+    return values;
+}
+
+std::string floating_point_rounding_mode() {
+    switch (std::fegetround()) {
+        case FE_TONEAREST:
+            return "to-nearest";
+        case FE_DOWNWARD:
+            return "downward";
+        case FE_UPWARD:
+            return "upward";
+        case FE_TOWARDZERO:
+            return "toward-zero";
+        default:
+            return "unknown";
+    }
+}
+
 void require_distinct_artifact_paths(
     const std::vector<std::string>& paths) {
     std::vector<std::filesystem::path> normalized;
@@ -1878,6 +1926,10 @@ int run_command(const Parameters& parameters,
                 manifest.executable =
                     resolved_executable_path(argv[0]).string();
                 manifest.manifest_path = manifest_path;
+                manifest.floating_point_rounding_mode =
+                    floating_point_rounding_mode();
+                manifest.environment =
+                    relevant_runtime_environment();
                 manifest.parameters = parameters;
                 manifest.initial_particle_count =
                     initial.points.size();

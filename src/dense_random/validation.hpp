@@ -10,6 +10,7 @@ namespace dense_random {
 
 struct OracleResult {
     bool performed = false;
+    int threads_used = 1;
     std::uint64_t pairs_checked = 0;
     std::uint64_t overlapping_pairs = 0;
     double minimum_distance = std::numeric_limits<double>::infinity();

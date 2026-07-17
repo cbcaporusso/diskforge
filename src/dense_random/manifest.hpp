@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dense_random {
@@ -16,6 +17,8 @@ struct RunManifestData {
     std::string working_directory;
     std::string executable;
     std::string manifest_path;
+    std::string floating_point_rounding_mode;
+    std::vector<std::pair<std::string, std::string>> environment;
     Parameters parameters;
 
     std::size_t initial_particle_count = 0;
