@@ -12,14 +12,7 @@ machine-readable output, provenance manifests, and benchmark tools. The
 compression procedure is an algorithmic construction method, not a physical
 dynamics integrator or an equilibrium sampler.
 
-## Configuration-generation process
-
 ![DiskForge configuration-generation process](docs/assets/diskforge_creation_process.gif)
-
-The animation follows an exact, seed-controlled `scan-fast` trajectory for 256
-disks: lattice placement, initial lattice-MC randomization, discrete
-compression, overlap detection, and deterministic relocation. Red halos make
-detected overlaps visible without changing the simulated geometry.
 
 ## Features
 
