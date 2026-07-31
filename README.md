@@ -12,6 +12,8 @@ machine-readable output, provenance manifests, and benchmark tools. The
 compression procedure is an algorithmic construction method, not a physical
 dynamics integrator or an equilibrium sampler.
 
+![DiskForge configuration-generation process](docs/assets/diskforge_creation_process.gif)
+
 ## Features
 
 - Periodic two-dimensional hard-disk geometry.
