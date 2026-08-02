@@ -28,3 +28,8 @@ __pycache__/
 .*.swp
 *~
 .DS_Store
+
+# Utility scripts not tracked
+scripts/generate_intro_gif.py
+docs/assets/diskforge_intro_demo.gif
+
